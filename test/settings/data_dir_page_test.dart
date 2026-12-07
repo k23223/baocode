@@ -85,7 +85,7 @@ void main() {
     final (:revealed, quits: _) = await pumpPage(tester, _FakeService());
     expect(find.text('/data/baocode'), findsOneWidget);
     expect(
-      find.text('Set in /home/me/.baocode/config-dir.json.'),
+      find.text('Set in ${DataDirectoryPointer.fileIn('/home/me')}.'),
       findsOneWidget,
     );
     await tester.tap(find.text('Reveal in Finder'));
@@ -223,13 +223,13 @@ void main() {
       tester,
       _FakeService(
         source: DataDirectorySource.environment,
-        environment: const {'HOME': '/home/me', 'BAOCODE_DATA_DIR': '/env'},
+        environment: {'HOME': '/home/me', DataDirectory.environmentVariable: '/env'},
       ),
     );
     expect(button(tester, 'Change…').onPressed, isNull);
     expect(button(tester, 'Reset to Default').onPressed, isNull);
     expect(
-      find.text('Set by the BAOCODE_DATA_DIR environment variable.'),
+      find.text('Set by the ${DataDirectory.environmentVariable} environment variable.'),
       findsOneWidget,
     );
   });

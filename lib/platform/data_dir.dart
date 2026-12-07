@@ -7,10 +7,11 @@ import 'app_paths.dart';
 
 /// Where [DataDirectory.current] was found.
 enum DataDirectorySource {
-  /// The `BAOCODE_DATA_DIR` environment variable.
+  /// The edition's data-directory environment variable (`BAOCODE_DATA_DIR`
+  /// or, for a Relay build, `MXOUAI_DATA_DIR`).
   environment,
 
-  /// `~/.baocode/config-dir.json` ([DataDirectoryPointer]).
+  /// the edition's `config-dir.json` ([DataDirectoryPointer]).
   pointer,
 
   /// The platform's place for app data ([DataDirectory.defaultPath]).
@@ -166,14 +167,46 @@ class DataDirectory {
   /// Entries that show a folder holds the app's data.
   static const markers = ['User', 'state', 'argv.json'];
 
-  /// The platform's place for it: `%APPDATA%\baocode` on Windows,
-  /// `~/Library/Application Support/baocode` on macOS, `~/.config/baocode`
-  /// elsewhere.
-  static String defaultPath(Map<String, String> environment) =>
-      AppPaths.dataDir(environment);
+  static const relayBuild = bool.fromEnvironment('RELAY_CLIENT');
+
+  /// The platform's place for it. Relay edition data stays separate from a
+  /// BaoCode installation on every desktop platform.
+  static String defaultPath(
+    Map<String, String> environment, {
+    bool relayClient = relayBuild,
+    bool? macOS,
+    bool? windows,
+  }) {
+    final isMac = macOS ?? Platform.isMacOS;
+    final isWindows = windows ?? Platform.isWindows;
+    if (isMac) {
+      return p.join(
+        AppPaths.home(environment),
+        'Library',
+        'Application Support',
+        'mxouai-relay',
+      );
+    }
+    if (!relayClient) return AppPaths.dataDir(environment);
+    if (isWindows) {
+      final appData = environment['APPDATA']?.trim();
+      return p.join(
+        appData == null || appData.isEmpty
+            ? AppPaths.home(environment)
+            : appData,
+        'mxouai-relay',
+      );
+    }
+    final xdg = environment['XDG_CONFIG_HOME'];
+    final config = xdg != null && p.isAbsolute(xdg)
+        ? xdg
+        : p.join(AppPaths.home(environment), '.config');
+    return p.join(config, 'mxouai-relay');
+  }
 
   /// The environment variable that overrides everything else.
-  static const environmentVariable = 'BAOCODE_DATA_DIR';
+  static String get environmentVariable =>
+      Platform.isMacOS || relayBuild ? 'MXOUAI_DATA_DIR' : 'BAOCODE_DATA_DIR';
 
   @override
   bool operator ==(Object other) =>
@@ -186,7 +219,7 @@ class DataDirectory {
   String toString() => 'DataDirectory($path, ${source.name})';
 }
 
-/// `~/.baocode/config-dir.json`: the folder the user moved the data to
+/// the edition's `config-dir.json`: the folder the user moved the data to
 /// (`dataDir`; the default when absent), and the one it was moved from
 /// (`previousDataDir`) until the app has asked what to do with what is
 /// left there.
@@ -198,8 +231,15 @@ class DataDirectoryPointer {
   final String? previousDataDir;
 
   /// Where it is, under [home].
-  static String fileIn(String home) =>
-      p.join(home, '.baocode', 'config-dir.json');
+  static String fileIn(
+    String home, {
+    bool relayClient = DataDirectory.relayBuild,
+    bool? macOS,
+  }) => p.join(
+    home,
+    (macOS ?? Platform.isMacOS) || relayClient ? '.mxouai-relay' : '.baocode',
+    'config-dir.json',
+  );
 
   /// What [file] says; null when there is no such file. Throws a
   /// [FormatException] when it is not a pointer (or cannot be read).
@@ -278,7 +318,7 @@ int _asides = 0;
 
 /// Why the data directory configured cannot be used.
 enum DataDirectoryProblem {
-  /// `~/.baocode/config-dir.json` cannot be read, or is not a pointer.
+  /// the edition's `config-dir.json` cannot be read, or is not a pointer.
   invalidPointer,
 
   /// The folder is not there (e.g. on a drive that is gone).
@@ -306,7 +346,7 @@ class DataDirectoryResolution {
   /// The platform's place for it.
   final String defaultPath;
 
-  /// `~/.baocode/config-dir.json`.
+  /// the edition's `config-dir.json`.
   final String pointerFile;
 
   /// Why [path] cannot be used; null when it can.
@@ -321,7 +361,7 @@ class DataDirectoryResolution {
 }
 
 /// Where the data directory is: `BAOCODE_DATA_DIR`, else the folder
-/// `~/.baocode/config-dir.json` names (`{"dataDir": "..."}`), else the
+/// the edition's `config-dir.json` names (`{"dataDir": "..."}`), else the
 /// platform's default. One set by either must exist and take files; one
 /// that does not is reported, never replaced by the default unasked (a
 /// drive may just be gone for now). [environment] is the process's and

@@ -1,0 +1,279 @@
+name: Relay desktop release
+
+on:
+  push:
+    tags: ['relay-v*']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: relay-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.47.5
+
+jobs:
+  check:
+    name: Check Relay tag and app version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        run: |
+          tag="$GITHUB_REF_NAME"
+          version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml)
+          marketing=${version%%+*}
+          code=$(sed -n "s/^const appVersionString = '\(.*\)';/\1/p" lib/update/version.dart)
+          [ "$version" = "$code" ] || { echo "::error::Version mismatch: $version vs $code"; exit 1; }
+          [ "$tag" = "relay-v$marketing" ] || { echo "::error::Expected tag relay-v$marketing, got $tag"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Publishing 1元中转 $version from $tag"
+
+  remote:
+    name: Build required remote binaries
+    needs: check
+    uses: ./.github/workflows/remote.yml
+
+  macos:
+    name: Build and launch macOS installer
+    needs: [check, remote]
+    runs-on: macos-15
+    environment: release
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - id: iroh
+        uses: ./.github/actions/bao-iroh-prebuilt
+      - if: steps.iroh.outputs.hit != 'true'
+        uses: ./.github/actions/setup-rust
+      - name: Put the Developer ID certificate in a keychain
+        if: secrets.MACOS_CERTIFICATE != ''
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \\
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+      - name: Put the notary key in a file
+        if: secrets.NOTARY_KEY != ''
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+        run: |
+          echo "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          echo "BAOCODE_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+      - run: brew install create-dmg
+      - uses: actions/download-artifact@v7
+        with:
+          name: remote
+          path: build/remote
+      - name: Build and package
+        env:
+          BAOCODE_MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          BAOCODE_NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          BAOCODE_NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: dart run tool/build_macos.dart --remote-built
+      - name: Launch packaged app
+        run: |
+          app='build/macos/Build/Products/Release/1元中转.app'
+          BAOCODE_DATA_DIR="$RUNNER_TEMP/relay-data" "$app/Contents/MacOS/1元中转" > "$RUNNER_TEMP/relay.log" 2>&1 &
+          pid=$!
+          sleep 15
+          if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/relay.log"; exit 1; fi
+          kill "$pid"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: relay-macos
+          if-no-files-found: error
+          path: build/installers/1元中转-*.dmg
+      - name: Forget signing keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8"
+
+  windows:
+    name: Build Windows installer (${{ matrix.arch }})
+    needs: [check, remote]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        if: matrix.arch == 'x64'
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Clone Flutter for Windows Arm
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch "$env:FLUTTER_VERSION" https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & "$env:RUNNER_TEMP\flutter\bin\flutter.bat" precache --windows
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - id: iroh
+        uses: ./.github/actions/bao-iroh-prebuilt
+      - if: steps.iroh.outputs.hit != 'true'
+        uses: ./.github/actions/setup-rust
+      - uses: actions/download-artifact@v7
+        with:
+          name: remote
+          path: build/remote
+      - name: Build and package Relay
+        run: dart run tool/build_windows.dart --relay --arch ${{ matrix.arch }}
+      - name: Install and launch the packaged app
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem build/installers/1元中转-*-setup*.exe | Select-Object -First 1
+          $installDir = Join-Path $env:RUNNER_TEMP 'relay-app'
+          $setup = Start-Process $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER',"/DIR=$installDir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)" }
+          $app = Start-Process (Join-Path $installDir 'mxouai-relay.exe') -PassThru
+          Start-Sleep -Seconds 15
+          if ($app.HasExited) { throw 'The Relay app exited during launch' }
+          Stop-Process -Id $app.Id -Force
+      - uses: actions/upload-artifact@v6
+        with:
+          name: relay-windows-${{ matrix.arch }}
+          if-no-files-found: error
+          path: build/installers/1元中转-*-setup${{ matrix.arch == 'arm64' && '-arm64' || '' }}.exe
+
+  linux:
+    name: Build Linux installer (${{ matrix.arch }})
+    needs: [check, remote]
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ubuntu:20.04
+      options: --dns 8.8.8.8 --dns 1.1.1.1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    steps:
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sed -i 's#http://\(archive\|security\)\.ubuntu\.com#http://azure.archive.ubuntu.com#' /etc/apt/sources.list
+          apt-get update
+          apt-get install -y build-essential ca-certificates curl git jq unzip xz-utils zip file clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxext-dev libxdamage-dev libxfixes-dev libxtst-dev libxrandr-dev liblzma-dev libblkid-dev python3 procps xvfb xauth dbus-x11 zstd
+          git config --global --add safe.directory '*'
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        if: matrix.arch == 'x64'
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Clone Flutter for Linux Arm
+        if: matrix.arch == 'arm64'
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - id: iroh
+        uses: ./.github/actions/bao-iroh-prebuilt
+      - if: steps.iroh.outputs.hit != 'true'
+        uses: ./.github/actions/setup-rust
+      - uses: actions/download-artifact@v7
+        with:
+          name: remote
+          path: build/remote
+      - name: Build and package Relay
+        env:
+          RELAY_CLIENT: 'true'
+        run: |
+          flutter build linux --release --dart-define=RELAY_CLIENT=true
+          sh tool/package_linux_deb.sh --relay
+      - name: Install and launch the packaged app
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get install -y ./build/installers/1元中转-*-linux-*.deb
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/runtime"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          mkdir -p "$RUNNER_TEMP/relay-data"
+          BAOCODE_DATA_DIR="$RUNNER_TEMP/relay-data" dbus-run-session -- xvfb-run -a /opt/mxouai-relay/mxouai-relay > "$RUNNER_TEMP/relay.log" 2>&1 &
+          pid=$!
+          sleep 15
+          if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/relay.log"; exit 1; fi
+          kill "$pid"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: relay-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          path: build/installers/1元中转-*-linux-*.deb
+
+  publish:
+    name: Publish all three platforms as a prerelease
+    needs: [check, remote, macos, windows, linux]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: relay-macos
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: relay-windows-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: relay-linux-*
+          path: dist
+          merge-multiple: true
+      - name: Verify the installers and create a draft release
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          test "$(find dist -maxdepth 1 -name '*.dmg' | wc -l)" -eq 2
+          test "$(find dist -maxdepth 1 -name '*.exe' | wc -l)" -eq 2
+          test "$(find dist -maxdepth 1 -name '*.deb' | wc -l)" -eq 2
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+            [ "$draft" = true ] || { echo "::error::Refusing to replace an already published release: $TAG"; exit 1; }
+          else
+            gh release create "$TAG" --verify-tag --draft --prerelease \
+              --title "1元中转 $VERSION" \
+              --notes "Test release of the 1元中转 desktop installers. This is a prerelease and does not replace the BaoCode stable release."
+          fi
+          gh release upload "$TAG" --clobber dist/*
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh release view "$TAG" --json url,assets --jq '{url, assets: [.assets[].name]}' >> "$GITHUB_STEP_SUMMARY"

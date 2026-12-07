@@ -62,7 +62,7 @@ String? actionsModelName(AppLocalizations l10n, ModelProviders providers) {
     builtinProviderId => l10n.aiModelAuxiliary,
     _ => switch (providers.resolve(value)) {
       (final provider, final model) =>
-        '${provider.name} · ${provider.labelOf(model)}',
+        providers.modelDisplayLabel(provider.id, provider.name, provider.labelOf(model)),
       null => value,
     },
   };

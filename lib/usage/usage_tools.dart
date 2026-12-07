@@ -24,7 +24,8 @@ abstract final class UsageTools {
 
   static void start() {
     if (Platform.environment.containsKey('FLUTTER_TEST')) return;
-    unawaited(_installSkill());
+    // The global BaoCode skill belongs to the upstream app, not the macOS fork.
+    if (!Platform.isMacOS) unawaited(_installSkill());
     ClaudeSdkTools.register(
       ClaudeSdkTool(
         name: report,

@@ -233,7 +233,7 @@ void main() {
     final bash = BaoBash(host: _Host());
     await bash.install();
     expect(bash.installed, isNull);
-    expect(bash.error, contains('dl.baocode.dev'));
+    expect(bash.error, contains('GitHub Releases'));
     expect(bash.busy, isFalse);
   });
 

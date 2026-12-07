@@ -217,11 +217,11 @@ class WindowsUpdateInstaller implements UpdateInstaller {
   }
 }
 
-/// The key Setup registers the app's uninstaller under, in HKLM or HKCU:
-/// tool/baocode.iss's AppId, which never changes.
+/// The key Setup registers the app's uninstaller under, in HKLM or HKCU.
+/// Relay has its own AppId so its update keeps the two installations distinct.
 const windowsUninstallKey =
     r'Software\Microsoft\Windows\CurrentVersion\Uninstall\'
-    '{6fdd732b-95c6-4c37-af6f-ff574358deb5}_is1';
+    '${bool.fromEnvironment('RELAY_CLIENT') ? '{e61181c5-473c-41fd-baf7-5dbbb270d92a}' : '{6fdd732b-95c6-4c37-af6f-ff574358deb5}'}_is1';
 
 /// Whether [executable] is under one of the Program Files folders, where
 /// a per-machine install puts it.

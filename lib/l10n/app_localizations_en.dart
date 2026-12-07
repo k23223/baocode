@@ -7964,7 +7964,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updatesSettingsDescription =>
-      'BaoCode looks for new versions on baocode.dev.';
+      'BaoCode looks for new versions on GitHub Releases.';
 
   @override
   String get updateCurrentVersion => 'Current Version';
@@ -8044,7 +8044,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String updateManual(String reason) {
-    return 'BaoCode can\'t update itself here ($reason). Download the new version from baocode.dev.';
+    return 'BaoCode can\'t update itself here ($reason). Download the new version from GitHub Releases.';
   }
 
   @override
@@ -8052,7 +8052,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String updateUnfinished(String version, String current) {
-    return 'BaoCode $version wasn\'t installed: this is still $current. Try again from Settings > Updates, or download it from baocode.dev.';
+    return 'BaoCode $version wasn\'t installed: this is still $current. Try again from Settings > Updates, or download it from GitHub Releases.';
   }
 
   @override

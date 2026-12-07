@@ -7,7 +7,7 @@ import 'package:baocode/update/version.dart';
 final _signature = base64.encode(List.filled(64, 7));
 
 Map<String, Object?> _asset({
-  String url = 'https://baocode.dev/releases/1.2.0/BaoCode-1.2.0-setup.exe',
+  String url = '$releasesUrl/download/v1.2.0/BaoCode-1.2.0-setup.exe',
   Object? size = 1000,
   Object? sha256,
   Object? signature,
@@ -33,7 +33,7 @@ String _manifest({
       {
         'windows-x64': _asset(),
         'macos-arm64': _asset(
-          url: 'https://baocode.dev/releases/1.2.0/BaoCode-1.2.0-mac.zip',
+          url: '$releasesUrl/download/v1.2.0/BaoCode-1.2.0-mac.zip',
         ),
       },
 });
@@ -74,7 +74,7 @@ void main() {
             platforms: {
               'windows-x64': _asset(
                 url:
-                    'https://dl.baocode.dev/releases/1.2.0/'
+                    '$releasesUrl/download/v1.2.0/'
                     'BaoCode-1.2.0-setup.exe?sha256=0123456789abcdef',
               ),
             },
@@ -131,7 +131,7 @@ void main() {
           platforms: {
             'windows-x64': _asset(size: null),
             'macos-arm64': _asset(
-              url: 'https://baocode.dev/releases/1.2.0/BaoCode-1.2.0-mac.zip',
+              url: '$releasesUrl/download/v1.2.0/BaoCode-1.2.0-mac.zip',
             ),
           },
         ),
@@ -160,11 +160,14 @@ void main() {
       }
     });
 
-    test('downloads have to be https links on baocode.dev', () {
+    test('downloads must be assets of this GitHub repository', () {
       UpdateManifest at(String url) => UpdateManifest.parse(
         _manifest(platforms: {'windows-x64': _asset(url: url)}),
       );
       for (final url in [
+        'https://github.com/baocode-dev/baocode/releases/download/v1/x.exe',
+        'https://github.com/k23223/baocode/blob/main/x.exe',
+        'https://dl.baocode.dev/releases/1.0/x.exe',
         'http://baocode.dev/releases/x.exe',
         'https://evil.example/x.exe',
         'https://baocode.dev.evil.example/x.exe',
@@ -182,9 +185,8 @@ void main() {
         );
       }
       for (final url in [
-        'https://baocode.dev/releases/x.exe',
-        'https://BAOCODE.dev/releases/x.exe',
-        'https://cdn.baocode.dev/x.exe',
+        '$releasesUrl/download/v1/x.exe',
+        '$releasesUrl/download/v1/x.exe?sha256=abc',
       ]) {
         expect(at(url).assetFor('windows-x64'), isNotNull, reason: url);
       }
@@ -203,7 +205,7 @@ void main() {
         isNotNull,
       );
       expect(
-        at('https://baocode.dev/x.exe').assetFor('windows-x64'),
+        at('$releasesUrl/download/v1/x.exe').assetFor('windows-x64'),
         isNotNull,
       );
       expect(

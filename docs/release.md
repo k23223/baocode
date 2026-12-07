@@ -2,7 +2,13 @@
 
 BaoCode 的版本号怎么定、一个版本怎么发出去、发到哪里、已安装的应用怎么拿到它，以及第一次发布前要准备什么。应用这一侧怎么检查、下载、校验、安装，见 [auto-update.md](auto-update.md)。
 
-- 下载与更新：`https://dl.baocode.dev`（Cloudflare R2）
+## 本仓库的发布地址
+
+安装包发布到 [k23223/baocode 的 GitHub Releases](https://github.com/k23223/baocode/releases)。桌面稳定版的安装包与签名清单 `latest.json` 必须在同一正式 Release 下，客户端通过 `releases/latest/download/latest.json` 获取清单。测试版和独立组件使用各自的标签，仓库的 Latest 留给桌面稳定版。
+
+首次发布前，请将客户端内置的 Ed25519 公钥换成本仓库的公钥，在 GitHub 的 `release` 环境设置配对的 `UPDATE_SIGNING_KEY`，并准备平台打包凭据。旧版客户端仍会访问编译时的更新地址，需要手动安装一次新版才能切换。
+
+下文保留上游的发布背景。涉及 `dl.baocode.dev`、R2 和 `aws s3` 的配置与操作仅适用于上游；本仓库使用 GitHub Release 附件。
 - 官网：`https://baocode.dev`（Cloudflare Worker `baocode` 的静态资源，`site/`；Workers Builds 从 GitHub 部署）
 - 构建与发布：GitHub Actions，`.github/workflows/release.yml`
 - 工具：`tool/bump_version.dart`、`tool/build_macos.dart`、`tool/build_windows.dart`、`tool/build_remote_server.dart`、`tool/release_manifest.dart`

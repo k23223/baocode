@@ -110,6 +110,10 @@ class ModelProviders extends ChangeNotifier {
   ModelProvider? provider(String? id) =>
       providers.where((provider) => provider.id == id).firstOrNull;
 
+  /// For display only; never use this in place of a qualified model ref.
+  String modelDisplayLabel(String? providerId, String? upstream, String model) =>
+      upstream == null ? model : '$upstream · $model';
+
   /// Whether [ref] is a model of an Antigravity CLI upstream.
   bool _onAgy(String? ref) =>
       provider(parseModelRef(ref)?.provider)?.protocol == ProviderProtocol.agy;
@@ -163,6 +167,10 @@ class ModelProviders extends ChangeNotifier {
   /// Whether Claude Code as set up on this machine is left out of the
   /// picker.
   bool get builtinHidden => _read(builtinHiddenKey) == true;
+
+  /// Edition-specific presentation, independent of where the session runs.
+  bool get showBuiltinPickerGroup => true;
+  bool showProviderPickerHeading(String id) => true;
 
   /// Whether there is Claude Code as set up on this machine (its login,
   /// its models, its settings') to run on: only for the CLI. BaoCode's own

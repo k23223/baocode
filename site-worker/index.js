@@ -19,9 +19,11 @@
 // /activate reads, and a channel listed with its account site gets the
 // channel build, as on the page.
 
-const MANIFEST = 'https://dl.baocode.dev/releases/latest.json';
-const MOBILE_MANIFEST = 'https://dl.baocode.dev/releases/mobile/latest.json';
-const EXTENSION_MANIFEST = 'https://dl.baocode.dev/releases/extension/latest.json';
+const RELEASES = 'https://github.com/k23223/baocode/releases';
+const MANIFEST = `${RELEASES}/latest/download/latest.json`;
+const MOBILE_MANIFEST = `${RELEASES}/download/mobile-latest/mobile-latest.json`;
+const EXTENSION_MANIFEST = `${RELEASES}/download/extension-latest/extension-latest.json`;
+const FEEDS = { desktop: MANIFEST, mobile: MOBILE_MANIFEST, extension: EXTENSION_MANIFEST };
 const MOBILE = new Set(['android', 'android-universal', 'ios']);
 // A link's file in its manifest's downloads, where the names differ.
 const MANIFEST_KEYS = { android: ['androidArm64', 'android'], 'android-universal': ['android'] };
@@ -51,6 +53,11 @@ async function hasAccount(env, request, channel) {
 export default {
   async fetch(request, env) {
     const { pathname, searchParams } = new URL(request.url);
+    const feed = pathname.match(/^\/dl\/(desktop|mobile|extension)-manifest\.json$/)?.[1];
+    if (feed) {
+      const res = await fetch(FEEDS[feed], { cf: { cacheTtl: 60, cacheEverything: true } });
+      return new Response(res.body, { status: res.status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=60' } });
+    }
     const os = pathname.match(/^\/dl\/([a-z0-9-]+)\/?$/)?.[1];
     if (!os) return env.ASSETS.fetch(request);
     const ch = searchParams.get('ch')?.trim().toLowerCase();

@@ -5,10 +5,12 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = BaoCode
+PRODUCT_NAME = 1元中转
+// Keep the Swift module and nib class names independent of the localized product name.
+PRODUCT_MODULE_NAME = Runner
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = dev.baocode.desktop
+PRODUCT_BUNDLE_IDENTIFIER = com.mxouai.relay
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 BaoCode. All rights reserved.
