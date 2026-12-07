@@ -19,6 +19,11 @@ on:
     tags: ['server-*']
   workflow_dispatch:
   workflow_call:
+    inputs:
+      macos_runner:
+        description: Runner label for the macOS build job
+        type: string
+        default: macos-15
 
 permissions:
   contents: read
@@ -80,7 +85,7 @@ jobs:
     # cross-compiled, the macOS x64 one by an x64 Dart SDK under Rosetta;
     # the Windows ones are taken from Windows.
     needs: windows
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:

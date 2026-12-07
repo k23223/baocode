@@ -40,11 +40,13 @@ jobs:
     permissions:
       contents: write # ceiling for remote.yml; its server-* publisher is skipped
     uses: ./.github/workflows/remote.yml
+    with:
+      macos_runner: macos-26
 
   macos:
     name: Build and launch macOS installer
     needs: [check, remote]
-    runs-on: macos-15
+    runs-on: macos-26
     environment: release
     env:
       MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
