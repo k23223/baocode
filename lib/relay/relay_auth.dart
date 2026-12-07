@@ -24,7 +24,7 @@ typedef RelayLogin = Future<(int, String)> Function(String email, String passwor
 
 /// The website session unlocks the client; it is not a model API key.
 class RelayAuth {
-  RelayAuth({SecretStore? store, RelayLogin? request, RelayRefresh? refresh, RelayKeyTransport? keys, DateTime Function()? now})
+  RelayAuth({SecretStore? store, this.registrationRequest = platform.requestRegistration, RelayLogin? request, RelayRefresh? refresh, RelayKeyTransport? keys, DateTime Function()? now})
     : _store = store ?? platform.relayStore(),
       _request = request ?? platform.requestLogin,
       _refresh = refresh ?? platform.requestRefresh,
@@ -35,6 +35,45 @@ class RelayAuth {
   static const rememberedCredentialsKey = 'com.mxouai.relay.desktop.credentials.v1';
   final SecretStore _store;
   final RelayLogin _request;
+  final Future<(int, String)> Function(String, Map<String, String>) registrationRequest;
+
+  Future<Map<String, dynamic>> _registration(String path, Map<String, String> fields) async {
+    try {
+      final (status, body) = await registrationRequest('/api/v1/auth/$path', fields);
+      if (status == 429) throw const RelayAuthException('请求过于频繁，请稍后重试。');
+      final result = jsonDecode(body);
+      if (result is Map<String, dynamic>) {
+        if (result['reason'] == 'INVALID_VERIFY_CODE') {
+          throw const RelayAuthException('邮箱验证码错误或已过期，请重新输入或获取验证码。');
+        }
+        if (status >= 200 && status < 300 && result['code'] == 0) return result;
+      }
+    } on RelayAuthException {
+      rethrow;
+    } on FormatException {
+      // Do not expose raw response bodies to the form.
+    } catch (_) {
+      throw const RelayAuthException('无法连接中转服务，请检查网络后重试。');
+    }
+    throw const RelayAuthException('请求失败，请检查输入后重试。');
+  }
+
+  Future<int> sendVerificationCode(String email) async {
+    final result = await _registration('send-verify-code', {'email': email.trim()});
+    final data = result['data'];
+    return switch (data) {
+      {'countdown': final int seconds} when seconds >= 0 => seconds,
+      _ => 60,
+    };
+  }
+
+  Future<void> register(String email, String password, String code, String invitation) async {
+    if (code.trim().isEmpty) throw const RelayAuthException('请输入邮箱验证码。');
+    await _registration('register', {
+      'email': email.trim(), 'password': password,
+      'verify_code': code.trim(), 'aff_code': invitation.trim(),
+    });
+  }
   final RelayRefresh _refresh;
   String? _password;
   String? _refreshToken;

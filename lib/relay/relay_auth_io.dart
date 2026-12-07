@@ -6,6 +6,13 @@ import '../models/secret_store_io.dart';
 
 SecretStore relayStore() => systemSecretStore();
 
+Future<(int, String)> requestRegistration(String path, Map<String, String> body) {
+  if (path != '/api/v1/auth/send-verify-code' && path != '/api/v1/auth/register') {
+    throw ArgumentError('Unexpected registration endpoint');
+  }
+  return _send('POST', Uri.https('mxouai.com', path), null, body, readError: true);
+}
+
 Future<(int, String)> requestLogin(String email, String password) => _send(
   'POST',
   Uri.https('mxouai.com', '/api/v1/auth/login'),
@@ -49,8 +56,9 @@ Future<(int, String)> _send(
   String method,
   Uri url,
   String? accessToken,
-  Map<String, Object?>? body,
-) async {
+  Map<String, Object?>? body, {
+  bool readError = false,
+}) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   Future<(int, String)> send() async {
     final request = await client.openUrl(method, url);
@@ -66,7 +74,7 @@ Future<(int, String)> _send(
     }
     if (body != null) request.add(utf8.encode(jsonEncode(body)));
     final response = await request.close();
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+    if (!readError && (response.statusCode < 200 || response.statusCode >= 300)) {
       return (response.statusCode, '');
     }
     final bytes = <int>[];
