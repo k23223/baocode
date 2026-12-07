@@ -19,6 +19,8 @@ class RelayRenewalDenied extends RelayAuthException {
   const RelayRenewalDenied() : super('登录已失效，请重新验证账号。');
 }
 
+typedef RelayPaymentOrder = ({int id, Uri url, DateTime expiry, double payAmount});
+
 typedef RelayRefresh = Future<(int, String)> Function(String refreshToken);
 typedef RelayLogin = Future<(int, String)> Function(String email, String password);
 
@@ -158,23 +160,46 @@ class RelayAuth {
   Future<RelayUsageOverview> usageOverview() =>
       _overview('/api/v1/usage/dashboard/stats', RelayUsageOverview.fromData);
 
-  Future<T> _overview<T>(String path, T Function(Map<String, dynamic>) read) async {
+  Future<RelayPaymentOrder> createPaymentOrder(double amount, {required String paymentType}) => _requestData(
+    '/api/v1/payment/orders', (data) {
+      if (data case {'order_id': final int id, 'pay_url': final String link,
+          'expires_at': final String expiry, 'pay_amount': final num payable}) {
+        final uri = Uri.parse(link);
+        if (id > 0 && uri.isScheme('https') && uri.host.isNotEmpty && uri.userInfo.isEmpty && payable == amount) {
+          return (id: id, url: uri, expiry: DateTime.parse(expiry), payAmount: payable.toDouble());
+        }
+      }
+      throw const FormatException();
+    }, body: {'amount': amount, 'payment_type': paymentType, 'order_type': 'balance',
+      'is_mobile': false, 'payment_source': 'hosted_redirect', 'return_url': 'https://mxouai.com/payment/result'},
+  );
+
+  Future<String> paymentOrderStatus(int id) => _requestData('/api/v1/payment/orders/$id', (data) {
+    if (data case {'id': final int orderId, 'status': final String status} when orderId == id) {
+      return status.toUpperCase();
+    }
+    throw const FormatException();
+  });
+
+  Future<T> _overview<T>(String path, T Function(Map<String, dynamic>) read) => _requestData(path, read);
+
+  Future<T> _requestData<T>(String path, T Function(Map<String, dynamic>) read, {Map<String, Object?>? body}) async {
     final epoch = _epoch;
     _requireSession(epoch);
-    final url = Uri.https('mxouai.com', path, {'timezone': 'Asia/Shanghai'});
+    final url = Uri.https('mxouai.com', path, body == null ? {'timezone': 'Asia/Shanghai'} : null);
     final (int, String) response;
     try {
-      response = await _keys('GET', url, _token!, null);
+      response = await _keys(body == null ? 'GET' : 'POST', url, _token!, body);
     } catch (_) {
       _requireSession(epoch);
       throw const RelayAuthException('无法连接中转服务，请检查网络后重试。');
     }
     _requireSession(epoch);
-    final (status, body) = response;
+    final (status, responseBody) = response;
     if (status == 401) throw const RelayAuthException('登录已失效，请重新登录。');
-    if (status != 200) throw const RelayAuthException('暂时无法获取账号数据，请稍后刷新。');
+    if (status < 200 || status >= 300) throw const RelayAuthException('中转服务请求失败，请稍后重试。');
     try {
-      if (jsonDecode(body) case {'code': 0, 'data': final Map<String, dynamic> data}) {
+      if (jsonDecode(responseBody) case {'code': 0, 'data': final Map<String, dynamic> data}) {
         return read(data);
       }
     } on FormatException {

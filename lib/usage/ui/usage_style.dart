@@ -89,7 +89,7 @@ abstract final class UsagePalette {
 /// How numbers, times and sizes read on the usage views.
 abstract final class UsageFormat {
   /// 1,284 · 12.9K · 4.2M.
-  static String tokens(num value) {
+  static String tokens(num value, {bool compactThousands = false}) {
     final n = value.abs();
     String trim(double v) {
       final text = v.toStringAsFixed(v >= 100 ? 0 : 1);
@@ -99,7 +99,7 @@ abstract final class UsageFormat {
     final sign = value < 0 ? '-' : '';
     if (n >= 1e9) return '$sign${trim(n / 1e9)}B';
     if (n >= 1e6) return '$sign${trim(n / 1e6)}M';
-    if (n >= 1e4) return '$sign${trim(n / 1e3)}K';
+    if (n >= (compactThousands ? 1e3 : 1e4)) return '$sign${trim(n / 1e3)}K';
     return '$sign${_grouped(n.round())}';
   }
 

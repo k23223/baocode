@@ -41,8 +41,8 @@ Future<(int, String)> requestKey(
             '/api/v1/auth/me',
             '/api/v1/usage/dashboard/stats',
           }.contains(url.path) ||
-          RegExp(r'^/api/v1/keys/[1-9]\d*$').hasMatch(url.path),
-    'POST' => url.path == '/api/v1/keys',
+          RegExp(r'^/api/v1/(keys|payment/orders)/[1-9]\d*$').hasMatch(url.path),
+    'POST' => url.path == '/api/v1/keys' || url.path == '/api/v1/payment/orders',
     'PUT' => RegExp(r'^/api/v1/keys/[1-9]\d*$').hasMatch(url.path),
     _ => false,
   };

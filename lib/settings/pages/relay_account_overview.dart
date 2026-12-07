@@ -4,6 +4,8 @@ import '../../ide/ide_button.dart';
 import '../../relay/relay_auth.dart';
 import '../../relay/relay_dashboard.dart';
 import '../../theme/codicons.dart';
+import '../../usage/ui/usage_style.dart';
+import 'relay_recharge_dialog.dart';
 import 'settings_widgets.dart';
 
 /// The two panels load independently: usage being unavailable must not hide
@@ -53,14 +55,17 @@ class _RelayAccountPanelState extends State<RelayAccountPanel> {
         final waiting = a.connectionState != ConnectionState.done || u.connectionState != ConnectionState.done;
         final profile = widget.auth?.accountCache.value ?? a.data;
         final data = widget.auth?.usageCache.value ?? u.data;
-        String money(double? amount, int digits) => amount == null ? '—' : '\$${amount.toStringAsFixed(digits)}';
+        String points(double? amount, int digits) => amount == null ? '—' : '${amount.toStringAsFixed(digits)} 积分';
+        String tokens(int? count) => count == null ? '—' : UsageFormat.tokens(count, compactThousands: true);
+        final responseMs = data?.averageResponseMs;
+        const balanceLabel = '可用积分';
         final metrics = <(String, IconData, String)>[
-          ('可用余额', Codicons.creditCard, money(profile?.balance, 2)),
+          (balanceLabel, Icons.stars_outlined, points(profile?.balance, 2)),
           ('今日请求', Codicons.graph, data?.todayRequests?.toString() ?? '—'),
-          ('今日消费', Codicons.pulse, money(data?.todayCost, 4)),
-          ('今日 Token', Codicons.layers, data?.todayTokens?.toString() ?? '—'),
-          ('累计 Token', Codicons.database, data?.totalTokens?.toString() ?? '—'),
-          ('平均响应', Codicons.clock, data?.averageResponseMs == null ? '—' : '${data!.averageResponseMs!.round()} ms'),
+          ('今日消费', Icons.stars_outlined, points(data?.todayCost, 4)),
+          ('今日 Token', Codicons.layers, tokens(data?.todayTokens)),
+          ('累计 Token', Codicons.database, tokens(data?.totalTokens)),
+          ('平均响应', Codicons.clock, responseMs == null ? '—' : '${responseMs.round() / 1000} 秒'),
         ];
         final email = profile?.email ?? widget.auth?.email;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -78,7 +83,18 @@ class _RelayAccountPanelState extends State<RelayAccountPanel> {
               for (final (label, icon, value) in metrics)
                 SizedBox(width: (bounds.maxWidth - 10 * (n - 1)) / n, child: SettingsCard(children: [
                   Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [Icon(icon, size: 15, color: SettingsText.label.color), const SizedBox(width: 8), Flexible(child: Text(label, style: SettingsText.label))]),
+                    Row(children: [
+                      Icon(icon, size: 15, color: SettingsText.label.color),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(label, style: SettingsText.label)),
+                      if (label == balanceLabel)
+                        IdeButton(label: '充值', onPressed: widget.auth == null ? null : () => showDialog<void>(
+                          context: context, barrierDismissible: false,
+                          builder: (_) => RelayRechargeDialog(auth: widget.auth!, onPaid: () {
+                            if (mounted) setState(() => load(force: true));
+                          }),
+                        )),
+                    ]),
                     const SizedBox(height: 8),
                     Tooltip(message: value, child: FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: SettingsText.title))),
                   ])),
