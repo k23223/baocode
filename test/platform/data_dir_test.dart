@@ -26,7 +26,7 @@ void main() {
   });
 
   File pointer() =>
-      File(p.join(home.path, '.baocode', 'config-dir.json'))
+      File(DataDirectoryPointer.fileIn(home.path))
         ..parent.createSync(recursive: true);
 
   Directory folder(String name) =>
@@ -45,9 +45,56 @@ void main() {
       startsWith(home.path),
       reason: 'under the home it was given',
     );
-    expect(
-      resolution.pointerFile,
+    expect(resolution.pointerFile, DataDirectoryPointer.fileIn(home.path));
+  });
+
+  test('the macOS relay ignores the upstream data directory', () {
+    final upstream = folder('upstream');
+    final upstreamPointer = File(
       p.join(home.path, '.baocode', 'config-dir.json'),
+    );
+    upstreamPointer.parent.createSync(recursive: true);
+    upstreamPointer.writeAsStringSync('{"dataDir": "${upstream.path}"}');
+    environment['BAOCODE_DATA_DIR'] = upstream.path;
+    expect(resolve().source, DataDirectorySource.defaultLocation);
+    expect(p.basename(resolve().path), 'mxouai-relay');
+  }, skip: !Platform.isMacOS);
+
+  test('relay Windows and Linux data roots stay separate from BaoCode', () {
+    final windowsEnvironment = {
+      'HOME': r'C:\Users\person',
+      'APPDATA': r'C:\Users\person\AppData\Roaming',
+    };
+    expect(
+      DataDirectory.defaultPath(
+        windowsEnvironment,
+        relayClient: true,
+        macOS: false,
+        windows: true,
+      ),
+      p.join(windowsEnvironment['APPDATA']!, 'mxouai-relay'),
+    );
+    expect(
+      DataDirectory.defaultPath(
+        {'HOME': '/home/person', 'XDG_CONFIG_HOME': '/custom/config'},
+        relayClient: true,
+        macOS: false,
+        windows: false,
+      ),
+      '/custom/config/mxouai-relay',
+    );
+    expect(
+      DataDirectory.defaultPath(
+        {'HOME': '/home/person', 'XDG_CONFIG_HOME': 'relative'},
+        relayClient: true,
+        macOS: false,
+        windows: false,
+      ),
+      '/home/person/.config/mxouai-relay',
+    );
+    expect(
+      DataDirectoryPointer.fileIn(home.path, relayClient: true, macOS: false),
+      p.join(home.path, '.mxouai-relay', 'config-dir.json'),
     );
   });
 
@@ -60,7 +107,7 @@ void main() {
       (pointed.path, DataDirectorySource.pointer),
     );
 
-    environment['BAOCODE_DATA_DIR'] = variable.path;
+    environment[DataDirectory.environmentVariable] = variable.path;
     expect(
       (resolve().path, resolve().source),
       (variable.path, DataDirectorySource.environment),
@@ -72,7 +119,7 @@ void main() {
     folder('Data/baocode');
     pointer().writeAsStringSync('{"dataDir": "~/Data/baocode"}');
     expect(resolve().path, p.join(home.path, 'Data', 'baocode'));
-    environment['BAOCODE_DATA_DIR'] = '~';
+    environment[DataDirectory.environmentVariable] = '~';
     expect(resolve().path, home.path);
     expect(expandDataDirectory(r'~\x', '/h'), p.join('/h', 'x'));
     expect(expandDataDirectory('/a/~', '/h'), '/a/~');
@@ -114,12 +161,12 @@ void main() {
     expect(Directory(gone).existsSync(), isFalse, reason: 'not made');
 
     final file = File(p.join(home.path, 'file'))..writeAsStringSync('');
-    environment['BAOCODE_DATA_DIR'] = file.path;
+    environment[DataDirectory.environmentVariable] = file.path;
     expect(resolve().problem, DataDirectoryProblem.missing);
 
     final readOnly = folder('ReadOnly');
     Process.runSync('chmod', ['555', readOnly.path]);
-    environment['BAOCODE_DATA_DIR'] = readOnly.path;
+    environment[DataDirectory.environmentVariable] = readOnly.path;
     resolution = resolve();
     expect(resolution.problem, DataDirectoryProblem.notWritable);
     expect(resolution.source, DataDirectorySource.environment);

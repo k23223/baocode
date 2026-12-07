@@ -1,17 +1,22 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart' show ScaffoldMessenger, SnackBar;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../ide/ide_button.dart';
 import '../../l10n/l10n.dart';
 import '../../link/link_host.dart';
+import '../../platform/app_platform.dart';
+import '../../relay/relay_auth.dart';
+import '../../relay/relay_session.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/codicons.dart';
 import '../../tips/star_prompt.dart' show StarPrompt;
 import '../../update/version.dart';
 import '../../workspace/editor_launcher.dart' show openExternal;
-import '../../workspace/window_header/about_dialog.dart' show aboutIconAsset;
+import '../../workspace/window_header/about_dialog.dart'
+    show aboutIconAsset, baoCodeAboutIconAsset;
 import 'settings_widgets.dart';
 
 /// Settings → About: what BaoCode is, which build this is, and where it
@@ -24,7 +29,7 @@ class AboutSettingsPage extends StatelessWidget {
   /// The phones' link, whose key is the device id; none, none shown.
   final LinkHost? host;
 
-  static final website = Uri.parse('https://baocode.dev');
+  static final website = Uri.parse('https://www.mxouai.com');
   static final issues = StarPrompt.repository.replace(
     path: '${StarPrompt.repository.path}/issues',
   );
@@ -49,7 +54,9 @@ class AboutSettingsPage extends StatelessWidget {
             // 与标题栏、任务栏同一张应用图标，保留原始配色；
             // 图片自带约 10% 透明边，放大到 72 才能与右侧文字块相称
             Image.asset(
-              aboutIconAsset,
+              AppPlatform.isRelayClient
+                  ? aboutIconAsset
+                  : baoCodeAboutIconAsset,
               width: 72,
               height: 72,
               filterQuality: FilterQuality.high,
@@ -64,7 +71,7 @@ class AboutSettingsPage extends StatelessWidget {
                     textBaseline: TextBaseline.alphabetic,
                     children: [
                       Text(
-                        'BaoCode',
+                        AppPlatform.isRelayClient ? '1元中转' : 'BaoCode',
                         style: TextStyle(
                           color: AppColors.textPrimary,
                           fontSize: 17,
@@ -87,10 +94,17 @@ class AboutSettingsPage extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 4),
-                  Text(l10n.aboutTagline, style: SettingsText.lead),
+                  Text(
+                    AppPlatform.isRelayClient
+                        ? '基于 BaoCode 开源项目二次开发'
+                        : l10n.aboutTagline,
+                    style: SettingsText.lead,
+                  ),
                   const SizedBox(height: 6),
                   Text(
-                    l10n.starPromptDetail,
+                    AppPlatform.isRelayClient
+                        ? '尊重并感谢 BaoCode 原作者及社区的劳动成果。本客户端基于 BaoCode 开源项目二次开发，遵循 GPL-3.0。'
+                        : l10n.starPromptDetail,
                     style: TextStyle(
                       color: AppColors.textMuted,
                       fontSize: 12,
@@ -106,6 +120,25 @@ class AboutSettingsPage extends StatelessWidget {
       children: [
         SettingsCard(
           children: [
+            if (AppPlatform.isRelayClient)
+              SettingsRow(
+                label: '中转账号',
+                description: '退出后，需要重新登录才能进入工作台。',
+                trailing: IdeButton(
+                  label: '退出登录',
+                  onPressed: () async {
+                    try {
+                      await RelaySession.current.logout();
+                    } on RelayAuthException catch (error) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.maybeOf(
+                          context,
+                        )?.showSnackBar(SnackBar(content: Text(error.message)));
+                      }
+                    }
+                  },
+                ),
+              ),
             SettingsRow(
               label: 'GitHub',
               description: l10n.aboutRepository(

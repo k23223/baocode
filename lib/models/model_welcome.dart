@@ -197,7 +197,11 @@ class _ModelWelcomeState extends State<ModelWelcome>
             text: switch (ready) {
               (final ModelProvider provider, final ProviderModel model) =>
                 l10n.modelWelcomeReady(
-                  '${provider.name} · ${provider.labelOf(model)}',
+                  providers.modelDisplayLabel(
+                    provider.id,
+                    provider.name,
+                    provider.labelOf(model),
+                  ),
                 ),
               null => l10n.modelWelcomeStep,
             },

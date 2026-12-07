@@ -284,6 +284,18 @@ void main() {
       );
     });
 
+    test('the relay app refuses the upstream BaoCode bundle', () async {
+      final processes = tools(ids: {
+        'Applications': 'com.mxouai.relay',
+        'staging': 'dev.baocode.desktop',
+      });
+      await expectLater(
+        installerOf(processes).prepare(zip, _release()),
+        throwsA(isA<UpdateVerificationException>()),
+      );
+      expect(processes.started, isEmpty);
+    });
+
     test('refuses another app, or none, in the zip', () async {
       await expectLater(
         installerOf(tools(ids: {'staging': 'com.example.other'}))

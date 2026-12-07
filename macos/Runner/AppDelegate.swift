@@ -15,7 +15,7 @@ class AppDelegate: FlutterAppDelegate {
     NotificationCenter.default.addObserver(
       forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main
     ) { _ in
-      if let icon = NSImage(named: "AppIcon-Dev") { NSApp.applicationIconImage = icon }
+      if let icon = NSImage(named: "RelayAppIcon") { NSApp.applicationIconImage = icon }
     }
     #endif
   }
@@ -244,9 +244,13 @@ final class OpenRequests {
   /// the IDE at a line, the link after the same marker (FileLink in
   /// code_args.dart). Nil for any other URL, or one without absolute paths.
   static func request(from url: URL) -> [String]? {
-    guard url.scheme == "baocode",
-      let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    guard url.scheme == "mxouai-relay",
+      var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
     else { return nil }
+    // Dart consumes BaoCode's internal link format; only the fork's scheme
+    // is registered with Launch Services, so official links remain untouched.
+    components.scheme = "baocode"
+    guard let url = components.url else { return nil }
     if components.host?.lowercased() == "file" {
       return [importMarker, url.absoluteString]
     }

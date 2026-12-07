@@ -28,6 +28,13 @@ abstract final class AppPlatform {
   /// macOS host whichever platform it targets.
   static bool get isMacOSApp => isMacOS && !hostIsTest;
 
+  /// The first-party relay edition. Its Windows/Linux builds opt in with
+  /// `--dart-define=RELAY_CLIENT=true`; the independent macOS app keeps its
+  /// existing bundle-identity based detection.
+  static const relayBuild = bool.fromEnvironment('RELAY_CLIENT');
+  static bool get isRelayClient =>
+      isMacOSApp || (relayBuild && (isWindows || isLinux));
+
   /// Windows 11 (build 22000), whose window carries the system's acrylic
   /// backdrop (see win32_window.cpp). A test that targets Windows from
   /// another host has no build to read, and uses this one.

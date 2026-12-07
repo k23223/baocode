@@ -6,19 +6,15 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../platform/data_dir.dart';
+import '../update/update_manifest.dart' show releasesUrl;
 import '../workspace/editor_launcher.dart' show openExternal;
 import 'browser_bridge.dart';
 
-/// Where BaoCode's extension is got. The store's page is the site's to say
-/// (`store` in dl.baocode.dev's releases/extension/latest.json, which
-/// .github/workflows/extension.yml writes): fetched once a run, kept in
-/// the cache for when the site does not answer, and before the first
-/// answer the page the extension's id makes.
+/// The extension release feed supplies the store listing. Cache it for
+/// offline use and fall back to the listing derived from the extension ID.
 abstract final class ExtensionStore {
-  static final manifest = Uri.https(
-    'dl.baocode.dev',
-    '/releases/extension/latest.json',
-  );
+  static const _release = '$releasesUrl/download/extension-latest';
+  static final manifest = Uri.parse('$_release/extension-latest.json');
 
   /// The extension's page, by its id: the store's address for it.
   static final fallback = Uri.https(
@@ -26,8 +22,8 @@ abstract final class ExtensionStore {
     '/detail/${BrowserBridge.extensionIds.first}',
   );
 
-  /// The zip to load unpacked: baocode.dev sends it to the newest.
-  static final zip = Uri.https('baocode.dev', '/dl/browser-extension');
+  /// The unpacked extension from the latest component release.
+  static final zip = Uri.parse('$_release/browser-extension.zip');
 
   /// The store's page as last known: fetched, or kept; [fallback] before.
   static Uri get page => _page ?? fallback;

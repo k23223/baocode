@@ -95,6 +95,10 @@ import 'platform/memory_budget.dart';
 import 'platform/native_md_clipboard.dart';
 import 'platform/app_binding.dart';
 import 'platform/app_platform.dart';
+import 'relay/relay_auth.dart';
+import 'relay/relay_login.dart';
+import 'relay/relay_providers.dart';
+import 'relay/relay_session.dart';
 import 'platform/data_dir.dart';
 import 'platform/held_keys.dart';
 import 'platform/error_log.dart';
@@ -163,6 +167,38 @@ import 'workspace/welcome.dart';
 import 'workspace/workspace.dart';
 
 Future<void> main(List<String> arguments) async {
+  // Authenticate before starting bots, opening projects or restoring windows.
+  if (AppPlatform.isRelayClient) {
+    AppBinding.ensureInitialized();
+    final session = RelaySession.current;
+    String? error;
+    try {
+      await session.restore();
+    } on RelayAuthException catch (failure) {
+      error = failure.message;
+    }
+    if (!session.value) {
+      final unlocked = Completer<void>();
+      void changed() {
+        if (session.value && !unlocked.isCompleted) unlocked.complete();
+      }
+
+      session.addListener(changed);
+      final host = ChannelWindowHost();
+      final view = await host.waitForView(0);
+      final login = RelayLoginApp(session: session, initialError: error);
+      if (view == null) {
+        runApp(login);
+      } else {
+        runWidget(QuietView(view: view, child: login));
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(host.focus(0));
+      });
+      await unlocked.future;
+      session.removeListener(changed);
+    }
+  }
   // All the app keeps is in its data folder: found first, once. One the
   // user set that cannot be used (a drive gone) is reported before the app
   // shows, never swapped for the default unasked.
@@ -387,7 +423,7 @@ Future<void> main(List<String> arguments) async {
       // Claude Code's skills are the installed app's: a build run from the
       // source, often on a data folder of its own (`BAOCODE_DATA_DIR`),
       // would point the user's agents at its stashes.
-      installSkill: !kDebugMode,
+      installSkill: !kDebugMode && !AppPlatform.isRelayClient,
       // The user's GitHub and GitLab accounts: their tokens in the
       // keychain, the rest in the global storage.
       accounts: ForgeAccounts.current = ForgeAccounts(
@@ -634,7 +670,16 @@ void followSettingsFiles(SettingsFiles files) {
     files.settings[CoreSystemPrompt.textKey],
   );
   // Settings → Models: the upstreams, kept in settings.json.
-  ModelProviders.current = ModelProviders.settings(files.settings);
+  ModelProviders.current = AppPlatform.isRelayClient
+      ? RelayProviders(
+          read: (key) => files.settings[key],
+          write: files.settings.update,
+          changes: files.settings,
+          signedIn: RelaySession.current,
+          sessionKey: () => RelaySession.current.auth.modelKey,
+          listModels: listUpstreamModels,
+        )
+      : ModelProviders.settings(files.settings);
   // The upstream that follows magpie: its models got again as it starts,
   // and now and then.
   MagpieFollow.current = MagpieFollow()..start();
@@ -767,6 +812,7 @@ void followSettingsFiles(SettingsFiles files) {
 /// `update.mode` says, from baocode.dev, installed as the app quits. None
 /// where the build does not update itself.
 UpdateController? _startUpdates(SettingsFiles files) {
+  if (AppPlatform.isRelayClient) return null;
   final platform = platformUpdates(
     updatesDirectory: DataDirectory.current.updatesDir,
   );
@@ -1158,9 +1204,20 @@ class _BaoCodeAppState extends State<BaoCodeApp>
 
   /// A window's app: its own navigator, dialogs, overlay and focus; what
   /// it shows built anew as its folder changes.
-  Widget _app(AppWindow window) => _withoutSemantics(
+  Widget _app(AppWindow window) {
+    if (!AppPlatform.isRelayClient) return _workbenchApp(window);
+    final session = RelaySession.current;
+    return ValueListenableBuilder<bool>(
+      valueListenable: session,
+      builder: (context, authenticated, _) => authenticated
+          ? _workbenchApp(window)
+          : RelayLoginApp(session: session),
+    );
+  }
+
+  Widget _workbenchApp(AppWindow window) => _withoutSemantics(
     MaterialApp(
-      title: 'BaoCode',
+      title: AppPlatform.isRelayClient ? '1元中转' : 'BaoCode',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       themeAnimationDuration: Duration.zero,

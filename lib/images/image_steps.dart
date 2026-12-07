@@ -312,7 +312,11 @@ class _PickCardState extends State<_PickCard> {
                     child: ComposerPicker(
                       options: options,
                       selected: selected,
-                      label: '${selected.group?.label} · ${selected.label}',
+                      label: ModelProviders.current.modelDisplayLabel(
+                        selected.group?.id,
+                        selected.group?.label,
+                        selected.label,
+                      ),
                       describes: false,
                       menuWidth: 260,
                       searchPlaceholder: l10n.modelsSearch,

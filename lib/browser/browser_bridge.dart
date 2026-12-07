@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../platform/data_dir.dart';
 import 'windows_local_app_data.dart'
     if (dart.library.ffi) 'windows_local_app_data_ffi.dart';
@@ -127,7 +128,13 @@ class BrowserBridge extends ChangeNotifier {
   static String? get _home => home ?? Platform.environment['HOME'];
 
   bool get supported =>
-      !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+      // This host and extension id belong to upstream BaoCode. A relay edition
+      // must not register or replace another installation's browser bridge.
+      !kIsWeb &&
+      !AppPlatform.isRelayClient &&
+      (Platform.isWindows ||
+          Platform.isLinux ||
+          (Platform.isMacOS && socketFolder != null));
 
   /// Whether the user lets the agents use the browsers: off, nothing
   /// listens for them, and the browsers find no host to start (it is
@@ -486,7 +493,8 @@ class BrowserBridge extends ChangeNotifier {
   /// then start it for the extension.
   Future<void> installHost() async {
     final home = _home;
-    if (Platform.isWindows ||
+    if (!supported ||
+        Platform.isWindows ||
         home == null ||
         !File(hostExecutable).existsSync()) {
       return;

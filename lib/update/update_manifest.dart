@@ -4,16 +4,16 @@ import 'dart:convert';
 
 import 'version.dart';
 
-/// Where the app looks for its next version: the release manifest
-/// dl.baocode.dev serves (docs/auto-update.md has its format).
-const defaultManifestUrl = 'https://dl.baocode.dev/releases/latest.json';
+const releaseRepository = 'k23223/baocode';
+const releasesUrl = 'https://github.com/$releaseRepository/releases';
+const defaultManifestUrl = '$releasesUrl/latest/download/latest.json';
 
 /// The environment variable that points the app at another manifest, to
 /// try a release before it is published (a local server's, say).
 const manifestUrlVariable = 'BAOCODE_UPDATE_URL';
 
 /// A manifest that cannot be used: not JSON, a field missing or wrong, a
-/// download not on baocode.dev.
+/// download outside the allowed release location.
 class UpdateManifestException implements Exception {
   const UpdateManifestException(this.message);
 
@@ -23,10 +23,8 @@ class UpdateManifestException implements Exception {
   String toString() => 'Invalid update manifest: $message';
 }
 
-/// Which download links a manifest may give: https on baocode.dev (or a
-/// subdomain of it), and [extraOrigins] besides — the origin of a manifest
-/// [manifestUrlVariable] points at, so a release can be tried from where it
-/// is served before it is published.
+/// Accept this repository's release assets, or the explicitly configured
+/// origin of a custom manifest used to test updates.
 class UpdateUrlPolicy {
   const UpdateUrlPolicy({this.extraOrigins = const {}});
 
@@ -38,8 +36,6 @@ class UpdateUrlPolicy {
       ? const UpdateUrlPolicy()
       : UpdateUrlPolicy(extraOrigins: {manifest.origin});
 
-  static const domain = 'baocode.dev';
-
   final Set<String> extraOrigins;
 
   bool allows(Uri url) {
@@ -49,11 +45,14 @@ class UpdateUrlPolicy {
         extraOrigins.contains(url.origin)) {
       return true;
     }
-    final host = url.host.toLowerCase();
+    final parts = url.pathSegments;
     return url.scheme == 'https' &&
+        url.host == 'github.com' &&
         !url.hasPort &&
         url.userInfo.isEmpty &&
-        (host == domain || host.endsWith('.$domain'));
+        parts.length == 6 &&
+        parts.take(4).join('/') == '$releaseRepository/releases/download' &&
+        parts.skip(4).every((p) => p.isNotEmpty && !p.contains('/'));
   }
 }
 
@@ -220,7 +219,7 @@ class UpdateManifest {
     if (url == null) throw const UpdateManifestException('"url" is missing');
     if (!policy.allows(url)) {
       throw UpdateManifestException(
-        '"$url" is not an https link on ${UpdateUrlPolicy.domain}',
+        '"$url" is not an allowed https release asset',
       );
     }
     final size = json['size'];

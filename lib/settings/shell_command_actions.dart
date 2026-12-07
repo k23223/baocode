@@ -13,7 +13,7 @@ typedef ShellCommandOutcome = ({IdeSeverity severity, String message});
 /// another app's; null when the user said no to either.
 Future<ShellCommandOutcome?> installShellCommand(BuildContext context) async {
   final l10n = context.l10n;
-  const name = ShellCommand.name;
+  final name = ShellCommand.displayName;
   try {
     var overwrite = false;
     if (await ShellCommand.status() == ShellCommandStatus.occupied) {
@@ -44,7 +44,7 @@ Future<ShellCommandOutcome?> installShellCommand(BuildContext context) async {
 /// said no to the system's password prompt.
 Future<ShellCommandOutcome?> uninstallShellCommand(BuildContext context) async {
   final l10n = context.l10n;
-  const name = ShellCommand.name;
+  final name = ShellCommand.displayName;
   try {
     await ShellCommand.uninstall();
     return (

@@ -1,15 +1,13 @@
-# Builds BaoCode for macOS, Windows (x64, arm64) and Linux and publishes it to dl.baocode.dev
-# (Cloudflare R2), where installed apps find their updates. docs/release.md
-# has the whole of it: versions, secrets, what goes where.
+# Builds the desktop installers and publishes them, with the signed update
+# manifest, as assets of this repository's GitHub Release.
 #
 #   git tag v1.2.0 && git push origin v1.2.0   build and publish 1.2.0, the
 #                                              standard build and the channel
 #                                              build (lib/channel/), each
 #                                              updating to its own
 #   git tag test-foo && git push origin test-foo
-#                                              build, and put the installers
-#                                              at dl.baocode.dev/test/…, to
-#                                              send to testers (no update)
+#                                              share installers as a GitHub
+#                                              prerelease (no update)
 #   git tag test-channel-foo && git push origin test-channel-foo
 #                                              the same, of the channel build
 #                                              alone
@@ -109,7 +107,7 @@ jobs:
               echo "::error::Tag $GITHUB_REF_NAME, but pubspec.yaml is $version: the tag has to be v$marketing-channel"
               exit 1
             fi
-            published=$(curl -fsS https://dl.baocode.dev/releases/latest.json | jq -r .version)
+            published=$(curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json" | jq -er .version)
             if [ "$published" != "$version" ]; then
               echo "::error::$published is published, pubspec.yaml is $version: the channel build alone goes beside the version published"
               exit 1
@@ -138,7 +136,12 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          published=$(curl -fsS https://dl.baocode.dev/releases/latest.json | jq -r .version || true)
+          status=$(curl -sSL -o "$RUNNER_TEMP/published.json" -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json")
+          case "$status" in
+            200) published=$(jq -er .version "$RUNNER_TEMP/published.json") ;;
+            404) published='' ;; # First release with a signed update manifest.
+            *) echo "::error::Cannot check the published manifest (HTTP $status)"; exit 1 ;;
+          esac
           echo "Published: ${published:-none}, this: $VERSION"
           [ -z "$published" ] && exit 0
           # x.y.z+build, compared number by number.
@@ -154,12 +157,12 @@ jobs:
               print(f'::warning::{this} is published already: publishing it again')
           EOF
 
-  # Once, for both apps: they carry its servers.json, and download the
-  # build a host needs from dl.baocode.dev (docs/ssh-remote.md, 9.3). Its
-  # artifacts: remote (VERSION, servers.json, the .gz), remote-linux.
+  # Both editions carry servers.json pointing to assets of the build's tag.
   remote:
     name: Remote server
     needs: check
+    permissions:
+      contents: write
     uses: ./.github/workflows/remote.yml
 
   # Each build once per edition (check's editions): the channel build's
@@ -232,6 +235,11 @@ jobs:
           BAOCODE_NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           BAOCODE_NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: dart run tool/build_macos.dart --skip-build ${{ matrix.edition == 'channel' && '--channel' || '' }}
+      - name: Use portable asset names on GitHub Releases
+        run: |
+          for file in build/installers/1元中转-*.{dmg,zip}; do
+            mv "$file" "${file/1元中转-/BaoCode-}"
+          done
       - name: Launch each app, as an update installs it
         run: |
           # A valid signature is not enough: dyld can still refuse to load
@@ -243,7 +251,7 @@ jobs:
             mkdir "$dir"
             ditto -x -k build/installers/BaoCode-*-mac-$arch$SUFFIX.zip "$dir"
             BAOCODE_DATA_DIR="$dir-data" \
-              "$dir/BaoCode.app/Contents/MacOS/BaoCode" > "$dir.log" 2>&1 &
+              "$dir/1元中转.app/Contents/MacOS/1元中转" > "$dir.log" 2>&1 &
             pid=$!
             sleep 15
             if ! kill -0 $pid 2>/dev/null; then
@@ -529,23 +537,16 @@ jobs:
           path: build/symbols/app.linux-${{ matrix.arch }}.symbols
 
   share:
-    name: Put it at dl.baocode.dev/test/ for testers
+    name: Publish test installers as a prerelease
     needs: [check, remote, macos, windows, linux]
     if: needs.check.outputs.share == 'true'
     runs-on: ubuntu-latest
-    # The release environment's R2 token (it lets test-* tags in): test/ is
-    # outside releases/, and latest.json is not touched, so no installed app
-    # is offered what goes there.
     environment: release
+    permissions:
+      contents: write
     env:
-      MARKETING: ${{ needs.check.outputs.marketing }}
-      R2_BUCKET: ${{ vars.R2_BUCKET }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
-      AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
-      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       # Each edition built (macos, macos-channel…).
       - uses: actions/download-artifact@v7
@@ -569,35 +570,21 @@ jobs:
           path: dist/remote
       - name: Upload
         run: |
-          # A folder of its own each time: the version, the tag, the run.
-          name=$(printf '%s' "${GITHUB_REF_NAME#test-}" | tr -c 'A-Za-z0-9.-' '-' | sed 's/-*$//')
-          dir="test/$MARKETING-$name-$GITHUB_RUN_NUMBER"
-          # The remote server too, where the app downloads it for an SSH
-          # host: under its own version, which a release never changes.
-          aws s3 cp dist/remote "s3://$R2_BUCKET/releases/remote/$(cat dist/remote/VERSION)/" \
-            --recursive --exclude '*' --include '*.gz' --include servers.json \
-            --cache-control 'public, max-age=31536000, immutable'
-          {
-            echo "## For testers: $MARKETING, \`$GITHUB_REF_NAME\` (${GITHUB_SHA::7})"
-            echo
-          } >> "$GITHUB_STEP_SUMMARY"
-          for file in dist/macos/BaoCode-*.dmg dist/windows/BaoCode-*-setup*.exe dist/linux/BaoCode-*.deb; do
-            name=$(basename "$file")
-            aws s3 cp "$file" "s3://$R2_BUCKET/$dir/$name" --cache-control 'public, max-age=86400'
-            url="https://dl.baocode.dev/$dir/$name"
-            served=$(curl -fsSI "$url" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
-            [ "$served" = "$(stat -c %s "$file")" ] || { echo "::error::$url is not served as uploaded"; exit 1; }
-            echo "- [$name]($url)" >> "$GITHUB_STEP_SUMMARY"
-          done
-          cat "$GITHUB_STEP_SUMMARY"
+          tag=$GITHUB_REF_NAME
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --verify-tag --draft --prerelease --title "$tag" --notes 'Desktop test build'
+          fi
+          gh release upload "$tag" --clobber dist/macos/*.dmg dist/windows/*.exe dist/linux/*.deb \
+            dist/remote/*.gz dist/remote/servers.json
+          gh release edit "$tag" --draft=false --prerelease --latest=false
+          gh release view "$tag" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    name: Publish to dl.baocode.dev
+    name: Publish signed desktop update to GitHub Releases
     needs: [check, remote, macos, windows, linux]
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
-    # The update signing key and the R2 token are this environment's
-    # secrets.
+    # The release environment holds the update signing key.
     environment: release
     permissions:
       contents: write # the GitHub release
@@ -607,14 +594,8 @@ jobs:
       # v<version>-channel: the channel build alone, into the version
       # published.
       CHANNEL_ONLY: ${{ needs.check.outputs.channel_only }}
-      R2_BUCKET: ${{ vars.R2_BUCKET }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
-      AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
-      # R2 does not take every checksum newer AWS CLIs send by default.
-      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
@@ -665,7 +646,7 @@ jobs:
             # the standard build's, its notes and its downloads kept as they
             # are (release_manifest.dart keeps a manifest of the same version).
             editions=(-channel)
-            curl -fsS https://dl.baocode.dev/releases/latest.json -o out/latest.json
+            gh release download "v$MARKETING" --pattern latest.json --dir out
             [ "$(jq -r .version out/latest.json)" = "$VERSION" ] || { echo "::error::latest.json is not $VERSION"; exit 1; }
           fi
           for language in en zh; do
@@ -696,53 +677,35 @@ jobs:
             --manifest out/latest.json \
             "${notes[@]}"
           rm "$key"
-      - name: Upload the remote server, then the installers
+      - name: Upload release assets and verify the manifest's downloads
         run: |
-          immutable='public, max-age=31536000, immutable'
-          aws s3 cp out/remote "s3://$R2_BUCKET/releases/remote/" --recursive \
-            --cache-control "$immutable"
-          # The newest server, for --remote-release latest (remote.yml): a
-          # release's, not the channel build's alone.
-          if [ "$CHANNEL_ONLY" != true ]; then
-            jq -n --arg version "$(cat dist/remote/VERSION)" --arg tag "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" \
-              '{version: $version, tag: $tag, commit: $commit}' > remote-latest.json
-            aws s3 cp remote-latest.json "s3://$R2_BUCKET/releases/remote/latest.json" \
-              --cache-control 'public, max-age=60' --content-type application/json
+          tag="v$MARKETING"
+          if [ "$CHANNEL_ONLY" = true ]; then
+            # The channel's embedded servers.json references its own tag. Keep
+            # this build separate from the standard installers' remote binaries.
+            if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease --title "$GITHUB_REF_NAME" --notes 'Channel remote binaries'
+            fi
+            gh release upload "$GITHUB_REF_NAME" --clobber out/remote/*/*
+            gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
+          else
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              notes=(--generate-notes)
+              [ -f "release-notes/$MARKETING.en.md" ] && notes=(--notes-file "release-notes/$MARKETING.en.md")
+              gh release create "$tag" --verify-tag --draft --title "$tag" "${notes[@]}"
+            fi
+            gh release upload "$tag" --clobber out/remote/*/*
           fi
-          for file in $(cd out && ls BaoCode-*); do
-            aws s3 cp "out/$file" "s3://$R2_BUCKET/releases/$MARKETING/$file" \
-              --cache-control "$immutable"
-          done
-      - name: Check the downloads are served
-        run: |
-          # At the manifest's links, which end in each file's hash: what
-          # users will be given, not what the CDN may have kept of a
-          # release published before under the same names.
-          jq -r '(.downloads[], (.downloads[].channel // empty), .platforms[]) | "\(.url) \(.size)"' out/latest.json | sort -u |
-          while read -r url expected; do
-            served=$(curl -fsSI "$url" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
-            echo "$url: $served bytes (expected $expected)"
-            [ "$served" = "$expected" ] || { echo "::error::$url is not served as uploaded"; exit 1; }
-          done
-      - name: Upload latest.json, last
-        run: |
-          # Apps check every 6 hours; a few minutes of cache spares R2
-          # without holding a release back.
-          aws s3 cp out/latest.json "s3://$R2_BUCKET/releases/latest.json" \
-            --cache-control 'public, max-age=300' --content-type application/json
-          curl -fsS "https://dl.baocode.dev/releases/latest.json?$GITHUB_RUN_ID" | jq .
-      # The standard build's alone; the channel build alone makes none.
-      - name: Make the GitHub release
-        if: env.CHANNEL_ONLY != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          notes=(--generate-notes)
-          [ -f "release-notes/$MARKETING.en.md" ] && notes=(--notes-file "release-notes/$MARKETING.en.md")
-          # Published again: the release is made anew, on the tag's commit.
-          gh release delete "v$MARKETING" --yes 2>/dev/null || true
-          gh release create "v$MARKETING" --title "BaoCode $MARKETING" "${notes[@]}" \
-            out/BaoCode-$MARKETING-arm64.dmg out/BaoCode-$MARKETING-x64.dmg \
-            out/BaoCode-$MARKETING-setup.exe out/BaoCode-$MARKETING-setup-arm64.exe \
-            out/BaoCode-$MARKETING-linux-amd64.deb out/BaoCode-$MARKETING-linux-arm64.deb \
-            out/BaoCode-$MARKETING-linux-amd64.tar.gz out/BaoCode-$MARKETING-linux-arm64.tar.gz
+          gh release upload "$tag" --clobber out/BaoCode-*
+          # Draft assets have no public download yet. Check the exact public
+          # paths and sizes using the release API before exposing latest.json.
+          gh release view "$tag" --json assets > "$RUNNER_TEMP/assets.json"
+          jq -e --arg base "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/" \
+            --slurpfile release "$RUNNER_TEMP/assets.json" '
+            ($release[0].assets | map({key: ($base + .name), value: .size}) | from_entries) as $sizes |
+            all((.downloads[], (.downloads[].channel // empty), .platforms[]);
+              $sizes[(.url | split("?")[0])] == .size)
+          ' out/latest.json
+          gh release upload "$tag" --clobber out/latest.json
+          gh release edit "$tag" --draft=false --latest
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json" | cmp out/latest.json -

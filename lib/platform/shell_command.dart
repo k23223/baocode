@@ -42,6 +42,9 @@ class ShellCommandException implements Exception {
 /// way they come in through OpenRequests.
 abstract final class ShellCommand {
   static const name = 'code';
+  static const macName = 'mxouai-code';
+  static String get displayName =>
+      defaultTargetPlatform == TargetPlatform.macOS ? macName : name;
 
   /// Whether there is a command to install: the desktop app.
   static bool get supported => _installer != null;

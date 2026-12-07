@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 import '../platform/app_paths.dart';
 import 'stash_disk.dart';
 
-/// The stash folder on this machine: `~/BaoCode/Stash` by default.
+/// Each desktop edition keeps its own default stash folder.
 class FileStashDisk implements StashDisk {
   FileStashDisk([String? root, @visibleForTesting this._watchFolder = _watchOf])
     : root = root ?? defaultRoot;
@@ -19,8 +19,11 @@ class FileStashDisk implements StashDisk {
   /// How the folder is watched: the system's, or a test's events.
   final Stream<FileSystemEvent> Function(Directory folder) _watchFolder;
 
-  static String get defaultRoot =>
-      p.join(AppPaths.home(Platform.environment), 'BaoCode', 'Stash');
+  static String get defaultRoot => p.join(
+    AppPaths.home(Platform.environment),
+    Platform.isMacOS ? '1元中转' : 'BaoCode',
+    'Stash',
+  );
 
   @override
   final String root;

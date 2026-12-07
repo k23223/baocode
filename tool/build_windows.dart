@@ -24,6 +24,8 @@
 //                                                  lib/channel/), its
 //                                                  installer named
 //                                                  -setup-channel.exe
+//   dart run tool/build_windows.dart --relay        the independent 1元中转
+//                                                  app and installer
 //   dart run tool/build_windows.dart --arch arm64   say which processor
 //                                                  flutter builds for: this
 //                                                  machine's (flutter builds
@@ -144,6 +146,8 @@ Future<void> main(List<String> arguments) async {
       ? arguments[releaseAt + 1]
       : 'latest';
   final channel = arguments.contains('--channel');
+  final relay = arguments.contains('--relay');
+  if (relay && channel) _fail('--relay and --channel cannot be combined.');
   final archAt = arguments.indexOf('--arch');
   final arch = archAt >= 0 && archAt + 1 < arguments.length
       ? arguments[archAt + 1]
@@ -166,28 +170,51 @@ Future<void> main(List<String> arguments) async {
   final version = _readVersion(File('${root.path}\\pubspec.yaml'));
 
   if (!skipBuild) {
+    if (relay) {
+      _step('Preparing the 1元中转 Windows icon');
+      await _run('powershell.exe', [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        '${root.path}\\tool\\create_relay_icon.ps1',
+        '-Source',
+        '${root.path}\\assets\\branding\\relay_app_icon.png',
+        '-Destination',
+        '${root.path}\\windows\\runner\\resources\\relay_app_icon.ico',
+      ], root.path);
+    }
     _step(
       'Building the Release bundle for $arch'
       '${channel ? ' (the channel build)' : ''}',
     );
     final symbols = Directory('${root.path}\\$_symbolsRelative')
       ..createSync(recursive: true);
-    await _run('flutter', [
-      'build',
-      'windows',
-      '--release',
-      if (channel) '--dart-define=BAOCODE_CHANNEL=true',
-      // Not --split-debug-info, which would also leave the app's stack
-      // traces (errors.log) unnamed, as offsets.
-      '--extra-gen-snapshot-options=--save-debugging-info='
-          '${symbols.path}\\app.windows-$arch.symbols',
-    ], root.path);
+    await _run(
+      'flutter',
+      [
+        'build',
+        'windows',
+        '--release',
+        if (channel) '--dart-define=BAOCODE_CHANNEL=true',
+        if (relay) '--dart-define=RELAY_CLIENT=true',
+        // Not --split-debug-info, which would also leave the app's stack
+        // traces (errors.log) unnamed, as offsets.
+        '--extra-gen-snapshot-options=--save-debugging-info='
+            '${symbols.path}\\app.windows-$arch.symbols',
+      ],
+      root.path,
+      environment: relay ? {'RELAY_CLIENT': 'true'} : null,
+    );
   } else {
     _step('Using the bundle already built');
   }
 
   _step('Checking the bundle');
-  _checkBundle(bundle, _required);
+  _checkBundle(bundle, [
+    relay ? 'mxouai-relay.exe' : 'baocode.exe',
+    ..._required.skip(1),
+  ]);
   if (buildOnly) {
     _step('Built: --skip-build packages it');
     return;
@@ -256,7 +283,7 @@ Future<void> main(List<String> arguments) async {
     '/DOutDir=${installers.path}',
     '/DArch=$arch',
     if (channel) '/DEdition=-channel',
-    '${root.path}\\tool\\baocode.iss',
+    '${root.path}\\tool\\${relay ? 'relay' : 'baocode'}.iss',
   ], root.path);
 
   // None when published already (--remote-release).
@@ -276,7 +303,7 @@ Future<void> main(List<String> arguments) async {
 
   _step('Done');
   final installer = File(
-    '${installers.path}\\BaoCode-${version.marketing}-setup'
+    '${installers.path}\\${relay ? '1元中转' : 'BaoCode'}-${version.marketing}-setup'
     '${arch == 'x64' ? '' : '-$arch'}${channel ? '-channel' : ''}.exe',
   );
   for (final file in [installer, ...servers]) {
@@ -285,10 +312,9 @@ Future<void> main(List<String> arguments) async {
     stdout.writeln('  ${file.path}  ($mb MB)');
   }
   if (servers.isEmpty) {
-    stdout
-      ..writeln()
-      ..writeln('The app downloads the remote server published:')
-      ..writeln('  https://dl.baocode.dev/releases/remote/$remoteVersion/');
+    stdout.writeln(
+      'The app downloads remote server $remoteVersion from GitHub Releases.',
+    );
   } else {
     stdout
       ..writeln()
@@ -298,7 +324,7 @@ Future<void> main(List<String> arguments) async {
       ..writeln('and package with --remote-release):')
       ..writeln(
         '  ${downloads.path}\\*  ->  '
-        'https://dl.baocode.dev/releases/remote/$remoteVersion/',
+        'the GitHub Release named in servers.json',
       );
   }
   stdout.writeln();
@@ -465,13 +491,17 @@ String _findIscc() {
 Future<void> _run(
   String executable,
   List<String> arguments,
-  String workingDirectory,
-) async {
+  String workingDirectory, {
+  Map<String, String>? environment,
+}) async {
   stdout.writeln('  \$ $executable ${arguments.join(' ')}');
   final result = await Process.run(
     executable,
     arguments,
     workingDirectory: workingDirectory,
+    environment: environment == null
+        ? null
+        : {...Platform.environment, ...environment},
     runInShell: executable == 'flutter',
   );
   final output = '${result.stdout}'.trim();

@@ -46,6 +46,9 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTT
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MINOR=${FLUTTER_VERSION_MINOR}")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_PATCH=${FLUTTER_VERSION_PATCH}")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_BUILD=${FLUTTER_VERSION_BUILD}")
+if(RELAY_CLIENT)
+  target_compile_definitions(${BINARY_NAME} PRIVATE "RELAY_CLIENT=1")
+endif()
 
 # The DEV-badged icon for Debug builds (Runner.rc). A generator expression,
 # not CMAKE_BUILD_TYPE: Visual Studio's generator builds every configuration

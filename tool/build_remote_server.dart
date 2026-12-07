@@ -53,8 +53,20 @@ const _platforms = [
   'windows-arm64',
 ];
 
-/// Where the gzipped builds are downloaded from: `<base>/<VERSION>/<file>`.
-const _downloadsBase = 'https://dl.baocode.dev/releases/remote';
+/// Tagged builds ship beside the desktop app or in a standalone server release.
+/// Local builds can be published under their content-addressed server tag.
+Uri _releaseAsset(String version, String file) {
+  final env = Platform.environment;
+  final repository = env['GITHUB_REPOSITORY'] ?? 'k23223/baocode';
+  final tag = env['GITHUB_REF_TYPE'] == 'tag'
+      ? env['GITHUB_REF_NAME']!
+      : 'server-$version';
+  return Uri(
+    scheme: 'https',
+    host: 'github.com',
+    pathSegments: [...repository.split('/'), 'releases', 'download', tag, file],
+  );
+}
 
 Future<void> main(List<String> arguments) async {
   final root = File.fromUri(Platform.script).parent.parent.absolute;
@@ -168,7 +180,7 @@ Future<void> main(List<String> arguments) async {
         .encode(File('${out.path}/baocode-server-$platform').readAsBytesSync());
     File('${out.path}/$file').writeAsBytesSync(bytes);
     files[platform] = {
-      'url': '$_downloadsBase/$name/$file',
+      'url': _releaseAsset(name, file).toString(),
       'size': bytes.length,
       'sha256': '${sha256.convert(bytes)}',
     };

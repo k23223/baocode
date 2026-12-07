@@ -109,7 +109,7 @@ Future<ProcessResult> _run(
 }
 
 /// The macOS login keychain, through `security`: generic passwords of
-/// the service `BaoCode`, by account. The secret goes on its stdin (in
+/// the independent app's service, by account. The secret goes on its stdin (in
 /// hex), never in a command line.
 class KeychainSecretStore implements SecretStore {
   KeychainSecretStore({@visibleForTesting SecretCommand? run})
@@ -117,7 +117,7 @@ class KeychainSecretStore implements SecretStore {
 
   final SecretCommand _command;
 
-  static const service = 'BaoCode';
+  static const service = 'com.mxouai.relay';
 
   /// `security`'s "not found".
   static const _notFound = 44;

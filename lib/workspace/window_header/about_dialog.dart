@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../../chat/panels/interaction_panel.dart';
 import '../../l10n/l10n.dart';
+import '../../platform/app_platform.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/workbench_theme.dart' show themeColors;
 import '../../update/version.dart';
 
 /// The app's icon, as the Dock and the taskbar show it.
-const aboutIconAsset = 'assets/branding/app_icon.png';
+const aboutIconAsset = 'assets/branding/relay_app_icon.png';
+const baoCodeAboutIconAsset = 'assets/branding/app_icon.png';
 
 /// Help → About: what the app is, and which build this is.
 Future<void> showAboutBaoCode(BuildContext context) => showDialog<void>(
@@ -52,14 +54,16 @@ class _AboutBaoCodeDialog extends StatelessWidget {
             Row(
               children: [
                 Image.asset(
-                  aboutIconAsset,
+                  AppPlatform.isRelayClient
+                      ? aboutIconAsset
+                      : baoCodeAboutIconAsset,
                   width: 28,
                   height: 28,
                   filterQuality: FilterQuality.medium,
                 ),
                 SizedBox(width: 10),
                 Text(
-                  'BaoCode',
+                  AppPlatform.isRelayClient ? '1元中转' : 'BaoCode',
                   style: TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 15,

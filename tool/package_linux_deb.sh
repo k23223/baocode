@@ -7,6 +7,8 @@
 # builds they name.
 #
 #   sh tool/package_linux_deb.sh            the standard build
+#   RELAY_CLIENT=true flutter build linux --release --dart-define=RELAY_CLIENT=true
+#   sh tool/package_linux_deb.sh --relay    the independent 1元中转 edition
 #   sh tool/package_linux_deb.sh --channel  the channel build (built with
 #                                           BAOCODE_CHANNEL=true in the
 #                                           environment and as a dart-define):
@@ -17,11 +19,32 @@ set -eu
 
 edition=
 webkit=
-case "${1:-}" in
-  --channel) edition=-channel; webkit=", libwebkit2gtk-4.1-0" ;;
-  "") ;;
-  *) echo "Unknown argument: $1" >&2; exit 1 ;;
-esac
+relay=false
+for argument in "$@"; do
+  case "$argument" in
+    --channel) edition=-channel; webkit=", libwebkit2gtk-4.1-0" ;;
+    --relay) relay=true ;;
+    *) echo "Unknown argument: $argument" >&2; exit 1 ;;
+  esac
+done
+
+if [ "$relay" = true ]; then
+  binary=mxouai-relay
+  package=mxouai-relay
+  app_name='1元中转'
+  app_icon=relay_app_icon.png
+  application_id=com.mxouai.relay
+  maintainer='1元中转客户端 <noreply@mxouai.com>'
+  homepage=https://mxouai.com
+else
+  binary=baocode
+  package=baocode
+  app_name=BaoCode
+  app_icon=app_icon.png
+  application_id=dev.baocode.desktop
+  maintainer='BaoCode <noreply@baocode.dev>'
+  homepage=https://baocode.dev
+fi
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 version=$(sed -n 's/^version:[[:space:]]*//p' "$root/pubspec.yaml")
@@ -33,8 +56,12 @@ case "$(uname -m)" in
 esac
 bundle="$root/build/linux/$arch/release/bundle"
 
-if [ ! -x "$bundle/baocode" ]; then
-  echo "No bundle at $bundle. Run: flutter build linux --release" >&2
+if [ ! -x "$bundle/$binary" ]; then
+  if [ "$relay" = true ]; then
+    echo "No relay bundle at $bundle. Run: RELAY_CLIENT=true flutter build linux --release --dart-define=RELAY_CLIENT=true" >&2
+  else
+    echo "No bundle at $bundle. Run: flutter build linux --release" >&2
+  fi
   exit 1
 fi
 
@@ -47,32 +74,32 @@ fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
-mkdir -p "$stage/opt/baocode" \
+mkdir -p "$stage/opt/$package" \
   "$stage/usr/bin" \
   "$stage/usr/share/applications" \
   "$stage/usr/share/icons/hicolor/128x128/apps" \
   "$stage/DEBIAN"
 
-cp -a "$bundle/." "$stage/opt/baocode/"
-cp "$root/assets/branding/app_icon.png" \
-  "$stage/usr/share/icons/hicolor/128x128/apps/baocode.png"
+cp -a "$bundle/." "$stage/opt/$package/"
+cp "$root/assets/branding/$app_icon" \
+  "$stage/usr/share/icons/hicolor/128x128/apps/$package.png"
 
-cat > "$stage/usr/bin/baocode" << 'EOF'
+cat > "$stage/usr/bin/$package" << EOF
 #!/bin/sh
-exec /opt/baocode/baocode "$@"
+exec /opt/$package/$binary "\$@"
 EOF
-chmod 755 "$stage/usr/bin/baocode"
+chmod 755 "$stage/usr/bin/$package"
 
-cat > "$stage/usr/share/applications/baocode.desktop" << 'EOF'
+cat > "$stage/usr/share/applications/$package.desktop" << EOF
 [Desktop Entry]
-Name=BaoCode
+Name=$app_name
 Comment=Desktop app for Claude Code
-Exec=baocode %U
-Icon=baocode
+Exec=$package %U
+Icon=$package
 Terminal=false
 Type=Application
 Categories=Development;
-StartupWMClass=dev.baocode.desktop
+StartupWMClass=$application_id
 EOF
 
 # The newest glibc any of its programs and libraries asks for: what it was
@@ -90,21 +117,21 @@ fi
 # libgles2 are what it opens for GL: without libGLESv2.so.2 it aborts at
 # start, and a minimal desktop (UKUI, some Kylin installs) lacks it (#1115).
 cat > "$stage/DEBIAN/control" << EOF
-Package: baocode
+Package: $package
 Version: ${marketing}
 Section: devel
 Priority: optional
 Architecture: ${package_arch}
 Depends: libc6 (>= ${glibc}), libgtk-3-0, libblkid1, liblzma5, libegl1, libgles2${webkit}
-Maintainer: BaoCode <noreply@baocode.dev>
-Homepage: https://baocode.dev
-Description: BaoCode desktop for Linux
+Maintainer: $maintainer
+Homepage: $homepage
+Description: $app_name desktop for Linux
  A desktop UI for Claude Code, with a fast IDE built in.
 EOF
 
 out="$root/build/installers"
 mkdir -p "$out"
-name="BaoCode-${marketing}-linux-${package_arch}${edition}"
+name="$app_name-${marketing}-linux-${package_arch}${edition}"
 dpkg-deb --build --root-owner-group "$stage" "$out/$name.deb"
 tar -C "$bundle" -czf "$out/$name.tar.gz" .
 echo "Wrote $out/$name.deb"

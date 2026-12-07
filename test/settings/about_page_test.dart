@@ -49,7 +49,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('去 GitHub 点 Star'), findsOneWidget);
-    expect(find.text('baocode.dev'), findsOneWidget);
+    expect(find.text('www.mxouai.com'), findsOneWidget);
     expect(find.text('更新日志'), findsOneWidget);
     expect(find.text('反馈问题'), findsOneWidget);
     expect(find.text('设备 ID'), findsNothing);
@@ -97,6 +97,7 @@ void main() {
   });
 
   test('its links', () {
+    expect(AboutSettingsPage.website, Uri.parse('https://www.mxouai.com'));
     expect(
       AboutSettingsPage.issues,
       Uri.parse('https://github.com/baocode-dev/baocode/issues'),
