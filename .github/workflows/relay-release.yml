@@ -30,13 +30,15 @@ jobs:
           marketing=${version%%+*}
           code=$(sed -n "s/^const appVersionString = '\(.*\)';/\1/p" lib/update/version.dart)
           [ "$version" = "$code" ] || { echo "::error::Version mismatch: $version vs $code"; exit 1; }
-          [ "$tag" = "relay-v$marketing" ] || { echo "::error::Expected tag relay-v$marketing, got $tag"; exit 1; }
+          [[ "$tag" == "relay-v$marketing" || ( "$tag" == "relay-v$marketing-rc."* && "${tag##*-rc.}" =~ ^[1-9][0-9]*$ ) ]] || { echo "::error::Expected tag relay-v$marketing, got $tag"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Publishing 1元中转 $version from $tag"
 
   remote:
     name: Build required remote binaries
     needs: check
+    permissions:
+      contents: write # ceiling for remote.yml; its server-* publisher is skipped
     uses: ./.github/workflows/remote.yml
 
   macos:
@@ -44,6 +46,9 @@ jobs:
     needs: [check, remote]
     runs-on: macos-15
     environment: release
+    env:
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
     steps:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
@@ -55,7 +60,7 @@ jobs:
       - if: steps.iroh.outputs.hit != 'true'
         uses: ./.github/actions/setup-rust
       - name: Put the Developer ID certificate in a keychain
-        if: secrets.MACOS_CERTIFICATE != ''
+        if: env.MACOS_CERTIFICATE != ''
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -66,13 +71,13 @@ jobs:
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \\
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
             -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/certificate.p12"
       - name: Put the notary key in a file
-        if: secrets.NOTARY_KEY != ''
+        if: env.NOTARY_KEY != ''
         env:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
         run: |
@@ -145,7 +150,7 @@ jobs:
           name: remote
           path: build/remote
       - name: Build and package Relay
-        run: dart run tool/build_windows.dart --relay --arch ${{ matrix.arch }}
+        run: dart run tool/build_windows.dart --relay --remote-built --arch ${{ matrix.arch }}
       - name: Install and launch the packaged app
         shell: pwsh
         run: |
@@ -257,6 +262,10 @@ jobs:
           pattern: relay-linux-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@v7
+        with:
+          name: remote
+          path: remote-assets
       - name: Verify the installers and create a draft release
         env:
           TAG: ${{ github.ref_name }}
@@ -265,6 +274,8 @@ jobs:
           test "$(find dist -maxdepth 1 -name '*.dmg' | wc -l)" -eq 2
           test "$(find dist -maxdepth 1 -name '*.exe' | wc -l)" -eq 2
           test "$(find dist -maxdepth 1 -name '*.deb' | wc -l)" -eq 2
+          for file in dist/1元中转-*; do mv "$file" "dist/MxouaiRelay-${file#dist/1元中转-}"; done
+          cp remote-assets/*.gz remote-assets/servers.json dist/
           (cd dist && sha256sum * > SHA256SUMS.txt)
           if gh release view "$TAG" >/dev/null 2>&1; then
             draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
