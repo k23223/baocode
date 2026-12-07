@@ -18,6 +18,9 @@ import '../keybindings/vscode_import.dart';
 import '../l10n/l10n.dart';
 import '../link/link_host.dart';
 import '../models/model_providers.dart';
+import '../platform/app_platform.dart';
+import '../relay/relay_providers.dart';
+import '../relay/relay_session.dart';
 import '../stash/stash_controller.dart';
 import '../theme/workbench_theme.dart' show WorkbenchThemeService;
 import '../tips/builtin_tips.dart';
@@ -39,6 +42,7 @@ import 'pages/general_page.dart';
 import 'pages/keybindings_page.dart';
 import 'pages/mobile_page.dart';
 import 'pages/models_page.dart';
+import 'pages/relay_models_page.dart';
 import 'pages/language_page.dart';
 import 'pages/network_page.dart';
 import 'pages/notifications_page.dart';
@@ -178,6 +182,14 @@ class AppSettings {
           changes: themes,
           settings: files?.settings,
         );
+      // Use the native target so the macOS AOT compiler can discard the
+      // general-purpose provider settings page, rather than hiding its rows.
+      case SettingsSection.models when AppPlatform.isRelayClient:
+        final store = ModelProviders.current;
+        return RelayModelsPage(
+          store: store is RelayProviders ? store : null,
+          session: store is RelayProviders ? RelaySession.current : null,
+        );
       case SettingsSection.models when ChannelSetup.channelBuild:
         return ChannelAccountPage(gate: ChannelGate.current);
       case SettingsSection.models:
@@ -192,10 +204,7 @@ class AppSettings {
       case SettingsSection.network:
         return NetworkSettingsPage(settings: files?.settings);
       case SettingsSection.ssh:
-        return SshSettingsPage(
-          workspace: workspace,
-          settings: files?.settings,
-        );
+        return SshSettingsPage(workspace: workspace, settings: files?.settings);
       case SettingsSection.mobile:
         return switch (link) {
           final link? => MobileSettingsPage(host: link),

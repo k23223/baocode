@@ -4,9 +4,11 @@ import 'dart:convert';
 
 import 'package:pinenacl/ed25519.dart';
 
-/// The Ed25519 key releases are signed with: the public half, base64. The
-/// private half is kept off the repository (docs/auto-update.md);
-/// tool/release_manifest.dart signs with it.
+/// Ed25519 public key pinned by the app and checked by the release tool.
+/// Before this fork's first release, run `tool/release_manifest.dart
+/// --generate-key <private-file-outside-repo>` with Dart, paste the printed
+/// public key here, and store the private file's contents in the `release`
+/// environment's `UPDATE_SIGNING_KEY` GitHub Actions secret.
 const updatePublicKey = 'iBSgPUxNeT4jvgaua22aN/jCDwG+ry8rGc17kMcU4II=';
 
 /// What a release's signature covers, and checking it. Not the file

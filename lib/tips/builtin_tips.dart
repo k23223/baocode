@@ -55,8 +55,8 @@ List<FeatureTip> builtInFeatureTips(AppSettings settings) => [
   ),
   FeatureTip(
     id: FeatureTipIds.shellCommand,
-    title: (l10n) => l10n.tipShellCommandTitle(ShellCommand.name),
-    body: (l10n) => l10n.tipShellCommandBody(ShellCommand.name),
+    title: (l10n) => l10n.tipShellCommandTitle(ShellCommand.displayName),
+    body: (l10n) => l10n.tipShellCommandBody(ShellCommand.displayName),
     icon: Codicons.terminal,
     settings: SettingsSection.general,
     triggers: {

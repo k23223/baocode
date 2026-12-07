@@ -56,7 +56,7 @@ void main() {
 
     test('refreshed, an older script of its own is written anew, keeping '
         'its mode; another app\'s is left', () async {
-      write(target, '#!/usr/bin/env bash\n# BaoCode shell command\nold\n');
+      write(target, '#!/usr/bin/env bash\n# MXOUAI relay shell command\nold\n');
       Process.runSync('chmod', ['755', target]);
       await command().refresh();
       expect(File(target).readAsStringSync(), command().script);
@@ -68,6 +68,16 @@ void main() {
       expect(File(target).readAsStringSync(), '#!/bin/sh\n# VS Code\n');
     });
 
+    test('fork does not claim or refresh the official BaoCode command', () async {
+      expect(MacShellCommand().location, '/usr/local/bin/mxouai-code');
+      const official = '#!/bin/sh\n# BaoCode shell command\n';
+      write(target, official);
+      expect(await command().status(), ShellCommandStatus.occupied);
+      await command().refresh();
+      await command().uninstall();
+      expect(File(target).readAsStringSync(), official);
+    });
+
     test('installs a script of its own, there to be run', () async {
       final shell = command();
       expect(shell.location, target);
@@ -77,9 +87,9 @@ void main() {
       final script = File(target).readAsStringSync();
       expect(
         script,
-        startsWith('#!/usr/bin/env bash\n# BaoCode shell command\n'),
+        startsWith('#!/usr/bin/env bash\n# MXOUAI relay shell command\n'),
       );
-      expect(script, contains('open -b dev.baocode.desktop'));
+      expect(script, contains('open -b com.mxouai.relay'));
       expect(File(target).statSync().modeString(), 'rwxr-xr-x');
       expect(ran.where((run) => run.first == 'osascript'), isEmpty);
     });
@@ -252,7 +262,7 @@ void main() {
           expect(result.exitCode, 0);
           final opened = openedWith();
           expect(opened, hasLength(3));
-          expect(opened.take(2), ['-b', 'dev.baocode.desktop']);
+          expect(opened.take(2), ['-b', 'com.mxouai.relay']);
           expect(opened.last, endsWith('.baocode-cli'));
           final request = CodeArgs.fromRequestFile(
             File(opened.last).readAsStringSync(),

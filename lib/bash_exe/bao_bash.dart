@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:bao_agent/bao_agent.dart' show Shell;
 
 import '../tips/feature_tip.dart' show TipStorage;
+import '../update/update_manifest.dart' show releasesUrl;
 import 'bao_bash_stub.dart' if (dart.library.io) 'bao_bash_io.dart' as platform;
 
 /// The build of BaoCode Bash `latest.json` names for this machine
@@ -22,7 +23,7 @@ class BaoBashRelease {
 
   /// Where the builds are named.
   static final latestUrl = Uri.parse(
-    'https://dl.baocode.dev/tools/bash-exe/latest.json',
+    '$releasesUrl/download/component-bash-latest/latest.json',
   );
 
   /// The build for [arch] (`x64`, `arm64`) in [json], `latest.json`; null
@@ -109,7 +110,7 @@ abstract interface class ShellSettings implements Listenable {
 }
 
 /// Where BaoCode Bash is installed, and what fetches it: the data
-/// directory's `tools/bash-exe/` and dl.baocode.dev (bao_bash_io.dart);
+/// directory's `tools/bash-exe/` and GitHub Releases (bao_bash_io.dart);
 /// replaceable under test. It also finds the other shells to pick from.
 abstract interface class BaoBashHost {
   /// This machine's architecture as the builds are named (`x64`,
@@ -364,7 +365,7 @@ class BaoBash extends ChangeNotifier {
       if (_latest == null) await check(force: true);
       final release = _latest;
       if (release == null) {
-        throw StateError('dl.baocode.dev could not be reached');
+        throw StateError('GitHub Releases could not be reached');
       }
       _installed = await host.install(release, (done) {
         _progress = done;

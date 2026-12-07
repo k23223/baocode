@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../ide/ide_notifications.dart';
 import '../l10n/l10n.dart';
+import 'update_manifest.dart' show releasesUrl;
 import 'update_service.dart';
 import 'version.dart';
 
@@ -32,12 +33,9 @@ class UpdateController {
   /// Opens a file in the app the system opens it with: the install's log.
   final Future<void> Function(String path)? openFile;
 
-  /// [version]'s notes on the site's changelog (tool/build_changelog.dart
-  /// makes it), the Chinese page for [languageCode] `zh`.
-  static Uri changelogUrl(AppVersion version, String languageCode) => Uri.parse(
-    'https://baocode.dev/${languageCode.startsWith('zh') ? 'zh/' : ''}'
-    'changelog#v${version.marketing}',
-  );
+  /// Release notes for the version offered by the updater.
+  static Uri changelogUrl(AppVersion version) =>
+      Uri.parse('$releasesUrl/tag/v${version.marketing}');
 
   bool _restarting = false;
 
@@ -137,9 +135,7 @@ class UpdateController {
         if (hasNotes)
           IdeNotificationAction(
             l10n.updateReleaseNotes,
-            () => unawaited(
-              openUrl(changelogUrl(release.version, l10n.localeName)),
-            ),
+            () => unawaited(openUrl(changelogUrl(release.version))),
           ),
       ],
     );

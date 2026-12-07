@@ -43,12 +43,12 @@ const shellCommandMarker = 'BaoCode shell command';
 
 /// Whether the file at [path] is a script of ours: the marker in its first
 /// lines (another app's may be a large binary, so only those are read).
-Future<bool> _isOurs(String path) async {
+Future<bool> _isOurs(String path, [String marker = shellCommandMarker]) async {
   RandomAccessFile? file;
   try {
     file = await File(path).open();
     final head = await file.read(512);
-    return latin1.decode(head).contains(shellCommandMarker);
+    return latin1.decode(head).contains(marker);
   } on FileSystemException {
     return false;
   } finally {
@@ -59,8 +59,12 @@ Future<bool> _isOurs(String path) async {
 /// The script of ours at [path] written as [script], if it says otherwise
 /// (an older version's): in place, so it keeps its mode. One the user may
 /// not write to (root's) is left.
-Future<void> _refresh(String path, String script) async {
-  if (path.isEmpty || !await _isOurs(path)) return;
+Future<void> _refresh(
+  String path,
+  String script, [
+  String marker = shellCommandMarker,
+]) async {
+  if (path.isEmpty || !await _isOurs(path, marker)) return;
   try {
     final file = File(path);
     if (await file.readAsString() == script) return;
@@ -83,9 +87,11 @@ bool _exists(String path) =>
 /// asks for an administrator's password (through `osascript`), and the
 /// script is copied in as root.
 class MacShellCommand implements ShellCommandInstaller {
+  static const _marker = 'MXOUAI relay shell command';
+
   MacShellCommand({
-    this.target = '/usr/local/bin/code',
-    this.bundleId = 'dev.baocode.desktop',
+    this.target = '/usr/local/bin/${ShellCommand.macName}',
+    this.bundleId = 'com.mxouai.relay',
     ShellCommandRunner? run,
     Future<String?> Function()? searchPath,
     this.temporaryDirectory,
@@ -122,13 +128,13 @@ class MacShellCommand implements ShellCommandInstaller {
   String get script =>
       '''
 #!/usr/bin/env bash
-# $shellCommandMarker
-# Opens files and folders in BaoCode (installed by BaoCode's "Install '${ShellCommand.name}' command in PATH").
+# $_marker
+# Opens files and folders in 1元中转.
 for arg in "\$@"; do
   case "\${arg%%=*}" in
     --) break ;;
     ${CodeArgs.queryOptions.join('|')})
-      echo "${ShellCommand.name}: \$arg is not supported: BaoCode's ${ShellCommand.name} command only opens files and folders." >&2
+      echo "${ShellCommand.macName}: \$arg is not supported: this command only opens files and folders." >&2
       exit 1 ;;
   esac
 done
@@ -144,7 +150,7 @@ exec open -b $bundleId "\$request"
 
   @override
   Future<ShellCommandStatus> status() async {
-    final ours = await _isOurs(target);
+    final ours = await _isOurs(target, _marker);
     if (!ours && _exists(target)) return ShellCommandStatus.occupied;
     if (await _shadowing() != null) return ShellCommandStatus.occupied;
     return ours
@@ -161,8 +167,9 @@ exec open -b $bundleId "\$request"
     for (final dir in path.split(':')) {
       if (dir.isEmpty) continue;
       if (p.normalize(dir) == folder) return null;
-      final candidate = p.join(dir, ShellCommand.name);
-      if (FileSystemEntity.isFileSync(candidate) && !await _isOurs(candidate)) {
+      final candidate = p.join(dir, p.basename(target));
+      if (FileSystemEntity.isFileSync(candidate) &&
+          !await _isOurs(candidate, _marker)) {
         return candidate;
       }
     }
@@ -172,15 +179,15 @@ exec open -b $bundleId "\$request"
   @override
   Future<void> install({bool overwrite = false}) async {
     if (!overwrite) {
-      final ours = await _isOurs(target);
+      final ours = await _isOurs(target, _marker);
       if (!ours && _exists(target)) {
         throw ShellCommandException(
-          'Another "${ShellCommand.name}" command is already at $target.',
+          'Another "${ShellCommand.macName}" command is already at $target.',
         );
       }
       if (await _shadowing() case final other?) {
         throw ShellCommandException(
-          'Another "${ShellCommand.name}" command comes first on the PATH: '
+          'Another "${ShellCommand.macName}" command comes first on the PATH: '
           '$other.',
         );
       }
@@ -205,7 +212,7 @@ exec open -b $bundleId "\$request"
       temporaryDirectory ?? Directory.systemTemp.path,
     ).createTemp('baocode-shell-command');
     try {
-      final staged = File(p.join(folder.path, ShellCommand.name));
+      final staged = File(p.join(folder.path, ShellCommand.macName));
       await staged.writeAsString(script, flush: true);
       final dir = _shellQuoted(p.dirname(target));
       final to = _shellQuoted(target);
@@ -220,11 +227,11 @@ exec open -b $bundleId "\$request"
   }
 
   @override
-  Future<void> refresh() => _refresh(target, script);
+  Future<void> refresh() => _refresh(target, script, _marker);
 
   @override
   Future<void> uninstall() async {
-    if (!await _isOurs(target)) return;
+    if (!await _isOurs(target, _marker)) return;
     try {
       await File(target).delete();
     } on FileSystemException {

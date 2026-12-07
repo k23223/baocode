@@ -54,14 +54,15 @@ class SessionModelPicker extends StatelessWidget {
     List<KernelOption> options, {
     String? fallback,
   }) => [
-    if (fallback == null)
-      if (model.group case final group?
-          when options.any(
-            (other) =>
-                other.label == model.label && other.group?.id != group.id,
-          ))
-        group.label,
-    fallback ?? model.label,
+    if (fallback != null)
+      fallback
+    else if (model.group case final group?
+        when options.any(
+          (other) => other.label == model.label && other.group?.id != group.id,
+        ))
+      ModelProviders.current.modelDisplayLabel(group.id, group.label, model.label)
+    else
+      model.label,
     for (final setting in session.modelSettings(model.id))
       if (setting.selected case final selected?
           when setting.kind != KernelChoiceKind.context ||

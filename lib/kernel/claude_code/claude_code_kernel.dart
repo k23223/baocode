@@ -4116,6 +4116,7 @@ class ClaudeCodeKernel
   /// Settings → Models' built-in toggle hides this machine's setup alone; an
   /// SSH host is governed by its own [SshCore] setting.
   bool get _builtinOffered =>
+      _providers.showBuiltinPickerGroup &&
       _builtinAvailable &&
       (RemoteLocation.isRemote(_cwd) || !_providers.builtinHidden);
 
@@ -4459,12 +4460,14 @@ class ClaudeCodeKernel
                 info.id,
                 if (info.contextWindow case final tokens?) formatTokens(tokens),
               ].join(' · '),
-              group: KernelOptionGroup(
-                provider.id,
-                provider.name,
-                warning: _providers.error(provider.id),
-                iconBuilder: _providerIcon(provider.id),
-              ),
+              group: _providers.showProviderPickerHeading(provider.id)
+                  ? KernelOptionGroup(
+                      provider.id,
+                      provider.name,
+                      warning: _providers.error(provider.id),
+                      iconBuilder: _providerIcon(provider.id),
+                    )
+                  : null,
               iconBuilder: _modelIcon(provider.id, info.id),
             ),
       ];
