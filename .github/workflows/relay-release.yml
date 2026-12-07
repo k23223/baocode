@@ -96,7 +96,7 @@ jobs:
         run: dart run tool/build_macos.dart --remote-built
       - name: Launch packaged app
         run: |
-          app='build/macos/Build/Products/Release/1元中转.app'
+          app='build/macos/thin/arm64/1元中转.app'
           BAOCODE_DATA_DIR="$RUNNER_TEMP/relay-data" "$app/Contents/MacOS/1元中转" > "$RUNNER_TEMP/relay.log" 2>&1 &
           pid=$!
           sleep 15
