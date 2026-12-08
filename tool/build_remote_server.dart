@@ -173,7 +173,11 @@ Future<void> main(List<String> arguments) async {
   _step('Compressing the builds for download');
   final files = <String, Object?>{};
   for (final platform in _platforms) {
-    final file = 'baocode-server-$platform.gz';
+    final tag = Platform.environment['GITHUB_REF_NAME'] ?? '';
+    final relay = Platform.environment['GITHUB_REF_TYPE'] == 'tag' && tag.startsWith('relay-v');
+    final file = relay
+        ? 'MxouaiRelay-${tag.substring(7)}-server-$platform.gz'
+        : 'baocode-server-$platform.gz';
     File('${out.path}/$file').deleteIfExists();
     if (!built.contains(platform)) continue;
     final bytes = GZipCodec(level: 9)

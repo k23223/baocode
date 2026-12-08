@@ -276,9 +276,19 @@ jobs:
           test "$(find dist -maxdepth 1 -name '*.dmg' | wc -l)" -eq 2
           test "$(find dist -maxdepth 1 -name '*.exe' | wc -l)" -eq 2
           test "$(find dist -maxdepth 1 -name '*.deb' | wc -l)" -eq 2
-          for file in dist/1元中转-*; do mv "$file" "dist/MxouaiRelay-${file#dist/1元中转-}"; done
-          cp remote-assets/*.gz remote-assets/servers.json dist/
-          (cd dist && sha256sum * > SHA256SUMS.txt)
+          base="dist/MxouaiRelay-${TAG#relay-v}"
+          source="dist/1元中转-${VERSION%%+*}"
+          for arch in arm64 x64; do
+            mv "$source-$arch.dmg" "$base-macos-$arch.dmg"
+          done
+          mv "$source-setup.exe" "$base-windows-x64.exe"
+          mv "$source-setup-arm64.exe" "$base-windows-arm64.exe"
+          mv "$source-linux-amd64.deb" "$base-linux-x64.deb"
+          mv "$source-linux-arm64.deb" "$base-linux-arm64.deb"
+          cp remote-assets/MxouaiRelay-*.gz dist/
+          cp remote-assets/servers.json "$base-servers.json"
+          while read -r url; do test -f "dist/${url##*/}"; done < <(jq -r '.files[].url' remote-assets/servers.json)
+          (cd dist && sha256sum MxouaiRelay-* > "${base#dist/}-SHA256SUMS.txt")
           if gh release view "$TAG" >/dev/null 2>&1; then
             draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
             [ "$draft" = true ] || { echo "::error::Refusing to replace an already published release: $TAG"; exit 1; }

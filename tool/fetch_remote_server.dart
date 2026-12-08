@@ -92,7 +92,8 @@ Future<Map<String, Object?>> _findManifest(
       }
       final assets = (release['assets'] as List).cast<Map<String, Object?>>();
       final asset = assets
-          .where((a) => a['name'] == 'servers.json')
+          .where((a) => a['name'] == 'servers.json' ||
+              (tag.startsWith('relay-v') && a['name'] == 'MxouaiRelay-${tag.substring(7)}-servers.json'))
           .firstOrNull;
       if (asset == null) continue;
       final manifest = await _getJson(
