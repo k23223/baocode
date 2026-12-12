@@ -561,10 +561,13 @@ class AgyTransportCore {
     }
     final uuid = message['uuid'] as String? ?? newUuid();
     final content = _contentOf(message);
-    // Never steer `/compact` or `/plan` into an active turn: they need their
-    // own turn so mode switches, compacting status, and boundaries emit cleanly.
+    // Never steer `/compact`, `/plan`, or `/swarm` (while in plan mode) into
+    // an active turn: they need their own turn so mode switches, compacting
+    // status, and boundaries emit cleanly.
     final slashName = _slashCommandIn(content)?.name;
-    if (slashName == 'compact' || slashName == 'plan') {
+    if (slashName == 'compact' ||
+        slashName == 'plan' ||
+        (slashName == 'swarm' && _mode == 'plan')) {
       return false;
     }
     _closeOpen();
@@ -597,13 +600,17 @@ class AgyTransportCore {
     final slash = _slashCommandIn(content);
     final isCompact = slash?.name == 'compact';
     final isPlanSlash = slash?.name == 'plan';
+    final isSwarmSlash = slash?.name == 'swarm';
     final hasImages = content.any((block) => block['type'] == 'image');
     final isBarePlan = isPlanSlash && slash!.args.isEmpty && !hasImages;
     turn.compacting = isCompact;
     turn.startedWithPlanSlash = isPlanSlash;
     final enteredPlanBySlash = isPlanSlash && _mode != 'plan';
+    final exitedPlanBySwarm = isSwarmSlash && _mode == 'plan';
     if (enteredPlanBySlash) {
       _setLocalMode('plan');
+    } else if (exitedPlanBySwarm) {
+      _setLocalMode(_modeBeforePlan ?? 'default');
     }
     final preCompactUsed = _used;
     _emit({
@@ -630,8 +637,8 @@ class AgyTransportCore {
       await _syncCredentials(hasHistory: before.isNotEmpty);
     }
     _takeUp(uuid, content, localOnly: isBarePlan);
-    if (enteredPlanBySlash || isBarePlan) {
-      _emit({'type': 'system', 'subtype': 'status', 'permissionMode': 'plan'});
+    if (enteredPlanBySlash || isBarePlan || exitedPlanBySwarm) {
+      _emit({'type': 'system', 'subtype': 'status', 'permissionMode': _mode});
     }
     if (isBarePlan) {
       if (_open && _connection != null && _agySession != null) {
@@ -2926,13 +2933,9 @@ class AgyTransportCore {
     if (call.edits && _isBrainArtifact(call)) return true;
     if (call.edits && _isAutoMemory(call)) return true;
     if (options.approvesAll) return true;
-    if (_mode == 'plan') {
-      if (call.mutatesFiles) return false;
-    } else {
-      if (_mode == 'bypassPermissions') return true;
-      if (call.edits && (_mode == 'acceptEdits' || _mode == 'auto')) {
-        return true;
-      }
+    if (_mode == 'bypassPermissions') return true;
+    if (call.edits && (_mode == 'acceptEdits' || _mode == 'auto')) {
+      return true;
     }
     if (call.acp.kind case 'read' || 'search' || 'fetch' || 'think') {
       return true;
@@ -2968,6 +2971,12 @@ class AgyTransportCore {
       ],
     });
     if (answer == null || answer['behavior'] != 'allow') {
+      _emit({
+        'type': 'system',
+        'subtype': 'permission_denied',
+        'tool_use_id': call.claudeId,
+        'tool_name': call.name,
+      });
       if (call.edits && !_isBrainArtifact(call)) {
         await _hook('PermissionDenied', call);
       }
@@ -2978,7 +2987,15 @@ class AgyTransportCore {
       switch (raw['type']) {
         case 'setMode':
           if (raw['mode'] case final String mode) {
+            final changed = mode != _mode;
             _setLocalMode(mode);
+            if (changed) {
+              _emit({
+                'type': 'system',
+                'subtype': 'status',
+                'permissionMode': _mode,
+              });
+            }
             unawaited(_applyAcpMode());
           }
         case 'addRules' || 'replaceRules' when raw['behavior'] == 'allow':
@@ -4207,9 +4224,6 @@ class _Call {
 
   /// Whether it changes a file.
   bool get edits => acp.kind == 'edit' || name == 'Edit' || name == 'Write';
-
-  /// Whether it edits, deletes, or moves a file.
-  bool get mutatesFiles => edits || acp.kind == 'delete' || acp.kind == 'move';
 }
 
 class _MainTranscriptEntry {
