@@ -108,7 +108,7 @@ const attribution = (() => {
     const newTab = (a) => { a.target = '_blank'; a.rel = 'noopener'; };
     document.addEventListener('click', (event) => {
       const a = event.target.closest?.('a[href]');
-      if (!a) return;
+      if (!a || a.target === '_top') return;
       if (a.hasAttribute('data-file')) {
         if (!framedChannel || !DESKTOP.has(a.dataset.file)) return;
         a.href = desktopLinks.get(a.dataset.file);

@@ -2,6 +2,10 @@
 import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+function loginLink(zh) {
+  return `<a class="pill-outline" href="https://www.mxouai.com/login" target="_top">${zh ? '登录' : 'Log in'}</a>`;
+}
+
 function homepage(html, zh) {
   const copy = zh ? {
     heroPill: '支持 macOS、Windows 和 Linux',
@@ -14,7 +18,8 @@ function homepage(html, zh) {
     heroH1b: 'Your AI coding assistant',
     heroSub: 'Describe what you need in plain language and let AI write and edit code. Top up credits and check usage in the app. Away from your desk? View your desktop, chat with AI and edit code from your phone.',
   };
-  const login = `<a class="pill-outline" href="https://www.mxouai.com/login">${zh ? '登录' : 'Log in'}</a>`;
+  const login = loginLink(zh);
+  if (zh) html = html.replace('data-i18n="heroDlTitle">下载 1元中转<', 'data-i18n="heroDlTitle">下载 1元中转编程助手<');
   return html
     .replace(/<title>.*?<\/title>/, `<title>${copy.heroH1a} — ${copy.heroH1b}</title>`)
     .replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${copy.heroSub}" />`)
@@ -68,16 +73,32 @@ export function buildRelay(site, dist) {
       if (!file.endsWith('.html') || file === 'sponsor.html') continue;
       const path = join(dir, file);
       const html = page(read(path), stars);
-      emit(path, file === 'index.html' ? homepage(html, dir === 'zh') : html);
+      const zh = dir === 'zh';
+      emit(path, file === 'index.html' ? homepage(html, zh) : html.replace(
+        /(<header class="top">[\s\S]*?)<\/header>/, `$1  ${loginLink(zh)}\n</header>`));
     }
   }
   for (const file of ['assets', 'qr', 'sounds', 'featured', 'channels', 'channels.json', 'codex.json', 'brand',
-    '_headers', '_redirects', 'head.js', 'import.js', 'activate.js', 'style.css', 'flutter-window.css']) {
+    '_headers', '_redirects', 'head.js', 'import.js', 'activate.js', 'flutter-window.css']) {
     cpSync(join(site, file), join(dist, file), { recursive: true });
   }
   for (const file of readdirSync(join(site, 'home')).filter(f => f.endsWith('.css'))) {
     cpSync(join(site, 'home', file), join(dist, 'home', file));
   }
+  emit('style.css', read('style.css') + `
+.top .brand::before { content: none; }
+.top .brand img { display: block; width: 32px; height: 32px; }
+.top .pill-outline { order: 1; height: 34px; padding: 0 13px; border: 1px solid var(--rule-hi); border-radius: 999px; }
+.top .pill-outline:hover { border-color: var(--rule-hover); }
+@media (max-width: 650px) {
+  .top { gap: 6px; padding: 0 10px; }
+  .top a[href*="changelog"]:not(.lang) { display: none; }
+  .top .lang, .top .pill-outline, .top a[href$="/download"]:not(.lang) { padding: 0 8px; }
+}
+@media (max-width: 380px) {
+  .top .brand { font-size: 0; gap: 0; }
+}
+`);
   const logo = join(site, '..', 'assets', 'branding', 'relay_app_icon.png');
   cpSync(logo, join(dist, 'icon.png'));
   emit('site.js', read('site.js').replaceAll('BaoCode', '1元中转'));
