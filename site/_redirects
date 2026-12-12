@@ -1,6 +1,14 @@
 # Redirects for Cloudflare Pages
 # (https://developers.cloudflare.com/pages/configuration/redirects/).
 
+# Desktop downloads for static links, including browsers without JavaScript.
+/dl/macos-arm64   https://dl.mxouai.com/MxouaiRelay-latest-arm64.dmg        302
+/dl/macos-x64     https://dl.mxouai.com/MxouaiRelay-latest-x64.dmg          302
+/dl/windows       https://dl.mxouai.com/MxouaiRelay-latest-setup.exe        302
+/dl/windows-arm64 https://dl.mxouai.com/MxouaiRelay-latest-setup-arm64.exe  302
+/dl/linux-x64     https://dl.mxouai.com/MxouaiRelay-latest-linux-amd64.deb  302
+/dl/linux-arm64   https://dl.mxouai.com/MxouaiRelay-latest-linux-arm64.deb  302
+
 # Desktop updates and manual downloads from GitHub Releases.
 /releases/latest.json  https://github.com/k23223/baocode/releases/latest/download/latest.json  302
 /releases/*  https://github.com/k23223/baocode/releases  302

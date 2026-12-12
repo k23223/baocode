@@ -1,3 +1,7 @@
+# 1元中转官网
+
+在仓库根目录执行 `node site-redesign/build.mjs --relay`，再运行 `node site-redesign/serve.mjs`，打开 http://localhost:4322/zh/ 。静态部署目录为 `site-redesign/dist/`。这个构建使用下方原站的中英文页面和交互资源，修改源文件后需重新构建。
+
 # baocode.dev
 
 The BaoCode website, hosted on Cloudflare: `site/` is served as it is,

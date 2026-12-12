@@ -111,7 +111,7 @@ const attribution = (() => {
       if (!a) return;
       if (a.hasAttribute('data-file')) {
         if (!framedChannel || !DESKTOP.has(a.dataset.file)) return;
-        a.href = `https://baocode.dev/dl/${a.dataset.file}?ch=${encodeURIComponent(framedChannel)}`;
+        a.href = desktopLinks.get(a.dataset.file);
         newTab(a);
       } else if (a.origin !== location.origin || a.pathname.startsWith('/dl/')) {
         newTab(a);
@@ -289,10 +289,22 @@ for (const button of document.querySelectorAll('[data-sound]')) {
   });
 }
 
-// The release published on dl.baocode.dev, once its manifest loads: the
-// version, the day it was published, and each download's link (ending in its
-// hash, so a release redone is not served from the CDN's cache of the old
-// one) and size. Until then, and if it does not load, the page's own.
+// The hero has already selected its platform. Keep desktop links independent
+// of BaoCode's release URLs, file sizes and checksums.
+const desktopLinks = new Map([
+  ['macos-arm64', 'https://dl.mxouai.com/MxouaiRelay-latest-arm64.dmg'],
+  ['macos-x64', 'https://dl.mxouai.com/MxouaiRelay-latest-x64.dmg'],
+  ['windows', 'https://dl.mxouai.com/MxouaiRelay-latest-setup.exe'],
+  ['windows-arm64', 'https://dl.mxouai.com/MxouaiRelay-latest-setup-arm64.exe'],
+  ['linux-x64', 'https://dl.mxouai.com/MxouaiRelay-latest-linux-amd64.deb'],
+  ['linux-arm64', 'https://dl.mxouai.com/MxouaiRelay-latest-linux-arm64.deb'],
+]);
+for (const a of document.querySelectorAll('a[data-file]')) {
+  const url = desktopLinks.get(a.dataset.file);
+  if (url) a.href = url;
+}
+
+// Keep the site's version and publication date.
 (async () => {
   if (!document.querySelector('[data-file], [data-version], [data-updated]')) return;
   try {
@@ -311,7 +323,6 @@ for (const button of document.querySelectorAll('[data-sound]')) {
         el.textContent = zh ? `更新于 ${y} 年 ${mo + 1} 月 ${d} 日` : `Updated ${d} ${months[mo]} ${y}`;
       }
     }
-    showDownloads(m.downloads, v);
   } catch {}
 })();
 
@@ -356,7 +367,7 @@ for (const button of document.querySelectorAll('[data-sound]')) {
     const { architecture } = await navigator.userAgentData.getHighEntropyValues(['architecture']);
     if (architecture !== 'arm') return;
     a.dataset.file = 'windows-arm64';
-    a.href = '/dl/windows-arm64';
+    a.href = desktopLinks.get(a.dataset.file);
   } catch {}
 })();
 

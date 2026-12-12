@@ -19,6 +19,12 @@ const site = join(here, "..", "site");
 const dist = join(here, "dist");
 
 rmSync(dist, { recursive: true, force: true });
+if (process.argv.includes('--relay')) {
+  const { buildRelay } = await import('./relay.mjs');
+  buildRelay(site, dist);
+  console.log('1元中转官网已生成到 site-redesign/dist/');
+  process.exit(0);
+}
 cpSync(site, dist, { recursive: true });
 // readme/: the README's pictures, served from here as GitHub is slow to
 // show its own to many.
