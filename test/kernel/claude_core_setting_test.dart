@@ -110,6 +110,25 @@ void main() {
       expect(args.existsSync(), isFalse);
     });
 
+    test('built-in bots offer user MCP tools only when enabled', () async {
+      environment();
+      Future<List<String>?> tools({required bool userServers}) async {
+        final options = await DartCoreTransport.engineOptions(
+          ClaudeLaunch(
+            cwd: cwd,
+            tools: const ['Read'],
+            sdkServers: const ['baocode'],
+            userServers: userServers,
+          ),
+        );
+        expect(options.strictMcpConfig, !userServers);
+        return options.tools;
+      }
+
+      expect(await tools(userServers: false), ['Read', 'mcp__baocode']);
+      expect(await tools(userServers: true), ['Read', 'mcp__']);
+    });
+
     test('the CLI picked: the CLI, key or not', () async {
       environment(key: 'sk-user');
       ClaudeCore.current = () => ClaudeCore.cli;

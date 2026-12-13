@@ -86,11 +86,14 @@ class DartCoreTransport implements ClaudeCodeTransport {
       directories: launch.directories,
       flagSettings: launch.settings,
       sdkServers: launch.sdkServers,
-      // The app's servers' tools offered as well.
+      // User servers are discovered at runtime, so match their tools by prefix.
       tools: switch (launch.tools) {
         final tools? => [
           ...tools,
-          for (final server in launch.sdkServers) 'mcp__$server',
+          if (launch.userServers)
+            'mcp__'
+          else
+            for (final server in launch.sdkServers) 'mcp__$server',
         ],
         null => null,
       },
