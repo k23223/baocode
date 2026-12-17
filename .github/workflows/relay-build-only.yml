@@ -40,12 +40,12 @@ jobs:
       actions: read
     uses: ./.github/workflows/relay-build-remote.yml
     with:
-      macos_runner: macos-26
+      macos_runner: macos-15
 
   macos:
     name: Build and launch macOS installer
     needs: [check, remote]
-    runs-on: macos-26
+    runs-on: macos-15
     environment: release
     env:
       MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
