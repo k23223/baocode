@@ -39,95 +39,6 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/relay-build-remote.yml
-    with:
-      macos_runner: macos-15
-
-  macos:
-    name: Build and launch macOS installer
-    needs: [check, remote]
-    runs-on: macos-15
-    environment: release
-    env:
-      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - id: iroh
-        uses: ./.github/actions/bao-iroh-prebuilt
-      - if: steps.iroh.outputs.hit != 'true'
-        uses: ./.github/actions/setup-rust
-      - name: Put the Developer ID certificate in a keychain
-        if: env.MACOS_CERTIFICATE != ''
-        env:
-          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-        run: |
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          password=$(openssl rand -hex 24)
-          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
-            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          rm "$RUNNER_TEMP/certificate.p12"
-      - run: brew install create-dmg
-      - uses: actions/download-artifact@v7
-        with:
-          name: remote
-          path: build/remote
-      - name: Build and package
-        env:
-          BAOCODE_MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-        run: |
-          set -eu
-          if [ -z "$MACOS_CERTIFICATE" ]; then unset BAOCODE_MACOS_SIGN_IDENTITY; fi
-          if [ -n "$MACOS_CERTIFICATE" ]; then test -n "$BAOCODE_MACOS_SIGN_IDENTITY"; fi
-          dart run tool/build_macos.dart --remote-built
-          for arch in arm64 x64; do
-            app="build/macos/thin/$arch/1元中转.app"
-            codesign --verify --strict --deep "$app"
-            test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = 47
-            test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 2.0.14
-            test "$(lipo -archs "$app/Contents/MacOS/1元中转")" = "${arch/x64/x86_64}"
-            dmg="build/installers/1元中转-2.0.14-$arch.dmg"
-            if [ -z "$MACOS_CERTIFICATE" ]; then
-              codesign -dv --verbose=2 "$app" 2>&1 | grep '^Signature=adhoc'
-              codesign --sign - "$dmg"
-              echo "$arch ad hoc, internal testing only, not notarized" >> "$GITHUB_STEP_SUMMARY"
-            else
-              codesign -dv --verbose=2 "$app" 2>&1 | grep '^Authority=Developer ID Application:'
-              echo "$arch Developer ID, not notarized" >> "$GITHUB_STEP_SUMMARY"
-            fi
-            codesign --verify --strict "$dmg"
-            hdiutil verify "$dmg"
-            unzip -tq "build/installers/1元中转-2.0.14-mac-$arch.zip"
-          done
-      - name: Launch packaged app
-        run: |
-          app='build/macos/thin/arm64/1元中转.app'
-          MXOUAI_DATA_DIR="$RUNNER_TEMP/relay-data" "$app/Contents/MacOS/1元中转" > "$RUNNER_TEMP/relay.log" 2>&1 &
-          pid=$!
-          sleep 15
-          if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/relay.log"; exit 1; fi
-          kill "$pid"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: relay-macos
-          if-no-files-found: error
-          path: |
-            build/installers/1元中转-*.dmg
-            build/installers/1元中转-*-mac-*.zip
-      - name: Forget signing keys
-        if: always()
-        run: |
-          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
-          rm -f "$RUNNER_TEMP/certificate.p12"
 
   windows:
     name: Build Windows installer (${{ matrix.arch }})
@@ -265,15 +176,10 @@ jobs:
           path: build/installers/1元中转-*-linux-*.deb
 
   collect:
-    name: Collect Release artifacts
-    needs: [check, remote, macos, windows, linux]
+    name: Collect Windows, Linux and server artifacts for local assembly
+    needs: [check, remote, windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: relay-macos
-          path: dist
-          merge-multiple: true
       - uses: actions/download-artifact@v7
         with:
           pattern: relay-windows-*
@@ -292,15 +198,10 @@ jobs:
         env:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
-          test "$(find dist -maxdepth 1 -name '*.dmg' | wc -l)" -eq 2
           test "$(find dist -maxdepth 1 -name '*.exe' | wc -l)" -eq 2
           test "$(find dist -maxdepth 1 -name '*.deb' | wc -l)" -eq 2
           base="dist/MxouaiRelay-${VERSION%%+*}"
           source="dist/1元中转-${VERSION%%+*}"
-          for arch in arm64 x64; do
-            mv "$source-$arch.dmg" "$base-macos-$arch.dmg"
-            mv "$source-mac-$arch.zip" "$base-macos-$arch.zip"
-          done
           mv "$source-setup.exe" "$base-windows-x64.exe"
           mv "$source-setup-arm64.exe" "$base-windows-arm64.exe"
           mv "$source-linux-amd64.deb" "$base-linux-x64.deb"
@@ -315,15 +216,16 @@ jobs:
           while read -r platform url size digest; do
             file="baocode-server-$platform.gz"
             test "$url" = "https://github.com/$GITHUB_REPOSITORY/releases/download/server-$version/$file"
+            if [[ "$platform" == darwin-* ]]; then continue; fi
             test "$(stat -c %s "remote-assets/$file")" = "$size"
             echo "$digest  remote-assets/$file" | sha256sum -c -
             cp "remote-assets/$file" dist/
           done < entries.tsv
-          test "$(find dist -name '*.gz' | wc -l)" -eq 7
+          test "$(find dist -name '*.gz' | wc -l)" -eq 5
           (cd dist && sha256sum * > "${base#dist/}-SHA256SUMS.txt")
           (cd dist && sha256sum -c MxouaiRelay-2.0.14-SHA256SUMS.txt)
       - uses: actions/upload-artifact@v6
         with:
-          name: relay-release-2.0.14-47
+          name: relay-windows-linux-2.0.14-47
           path: dist/*
           if-no-files-found: error

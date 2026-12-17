@@ -2,11 +2,6 @@ name: Relay remote build only
 
 on:
   workflow_call:
-    inputs:
-      macos_runner:
-        description: Runner label for the macOS build job
-        type: string
-        default: macos-15
 
 permissions:
   contents: read
@@ -18,7 +13,7 @@ jobs:
   windows:
     name: Build the remote server for Windows (${{ matrix.arch }})
     # Only Windows builds for Windows, each architecture on its own; the
-    # Mac below takes the builds, as VERSION names them all.
+    # Linux job combines these with the native macOS hashes.
     runs-on: ${{ matrix.runner }}
     strategy:
       # One failing leaves the other building, to be re-run alone.
@@ -59,48 +54,45 @@ jobs:
 
   build:
     name: Build the remote server
-    # A Mac, as only one builds for macOS: the Linux builds are
-    # cross-compiled, the macOS x64 one by an x64 Dart SDK under Rosetta;
-    # the Windows ones are taken from Windows.
     needs: windows
-    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
-    outputs:
-      version: ${{ steps.version.outputs.version }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-      - name: Get the x64 Dart SDK of Flutter's version
-        run: |
-          softwareupdate --install-rosetta --agree-to-license > /dev/null 2>&1 || true
-          version=$(dart --version 2>&1 | sed -n 's/^Dart SDK version: \([^ ]*\) (\([a-z]*\)).*/\1 \2/p')
-          read -r dart channel <<< "$version"
-          echo "Dart $dart ($channel)"
-          curl -fsSL -o "$RUNNER_TEMP/dart-x64.zip" \
-            "https://storage.googleapis.com/dart-archive/channels/$channel/release/$dart/sdk/dartsdk-macos-x64-release.zip"
-          unzip -q "$RUNNER_TEMP/dart-x64.zip" -d "$RUNNER_TEMP/dart-x64"
-          "$RUNNER_TEMP/dart-x64/dart-sdk/bin/dart" --version
-      # `dart run tool/…` runs bao_iroh's build hook, which would build iroh
-      # for this Mac where main's build of it is not in the cache.
       - uses: ./.github/actions/bao-iroh-prebuilt
       - uses: actions/download-artifact@v7
         with:
           pattern: remote-windows-*
           merge-multiple: true
           path: build/remote-windows
-      # Once, for both apps: they carry its servers.json, and download the
-      # build a host needs from this release's GitHub assets.
-      - name: Build for Linux and macOS, x64 and arm64, Linux riscv64, with Windows'
+      - name: Build Linux servers and include the two locally built macOS digests
         run: |
-          dart run tool/build_remote_server.dart --out build/remote --all \
-            --macos-x64-dart "$RUNNER_TEMP/dart-x64/dart-sdk/bin/dart" \
-            --from build/remote-windows
+          dart run tool/build_remote_server.dart --out build/remote --from build/remote-windows
+          python3 -I - <<'PY'
+          import hashlib, json, os, pathlib
+          root = pathlib.Path('build/remote')
+          native = {'darwin-x64': ['380331801f0862258038106dc6691653b9e2308e2d09d96ee4531c27a3f8b6dd', 5764968, '29bb72bac867c54e8f3727af6d5e4a958ff0731e8c2d96fa6bb4b1760b510180'], 'darwin-arm64': ['e7a49b89271a7b8d3383647ac1ffb0f1dfb33c55969c548b02120377f4a635b6', 5485026, '875c5e62b86a2ab334bcee96e4585e4e52c5b02c149613dec61592d3d51b3031']}
+          manifest = root / 'servers.json'
+          files = json.loads(manifest.read_text())['files']
+          digests = hashlib.sha256()
+          for platform in ['linux-x64', 'linux-arm64', 'linux-riscv64', 'darwin-x64', 'darwin-arm64', 'windows-x64', 'windows-arm64']:
+              if platform in native:
+                  digest, size, gz_digest = native[platform]
+                  files[platform] = dict(size=size, sha256=gz_digest)
+                  digests.update(bytes.fromhex(digest))
+              else:
+                  digests.update(hashlib.sha256((root / ('baocode-server-' + platform)).read_bytes()).digest())
+          version = '2.0.14.47-' + digests.hexdigest()[:12]
+          for platform, entry in files.items():
+              entry['url'] = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/server-{version}/baocode-server-{platform}.gz"
+          manifest.write_text(json.dumps(dict(version=version, files=files), indent=2) + '\n')
+          (root / 'VERSION').write_text(version + '\n')
+          PY
       - id: version
         run: echo "version=$(cat build/remote/VERSION)" >> "$GITHUB_OUTPUT"
-      - name: Run the macOS builds here
-        run: tool/test_remote_server_macos.sh build/remote
       - uses: actions/upload-artifact@v6
         with:
           name: remote
