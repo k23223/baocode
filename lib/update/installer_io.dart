@@ -5,9 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../channel/channel_setup.dart' show ChannelSetup;
+import '../platform/app_platform.dart';
 import 'update_io.dart';
 import 'update_manifest.dart';
 import 'update_service.dart';
+import 'update_signature.dart';
 import 'version.dart';
 
 /// What updates the app where it runs: the platform's download, and what
@@ -16,10 +18,15 @@ import 'version.dart';
 /// [manifestUrlVariable] points at a manifest to try.
 PlatformUpdates? platformUpdates({required String updatesDirectory}) {
   final environment = Platform.environment;
-  final override = environment[manifestUrlVariable]?.trim() ?? '';
+  final relay = AppPlatform.isRelayClient;
+  final override = relay ? '' : environment[manifestUrlVariable]?.trim() ?? '';
   if (!kReleaseMode && override.isEmpty) return null;
   final manifestUrl = Uri.tryParse(
-    override.isEmpty ? defaultManifestUrl : override,
+    relay
+        ? relayManifestUrl
+        : override.isEmpty
+        ? defaultManifestUrl
+        : override,
   );
   if (manifestUrl == null) return null;
   final executable = Platform.resolvedExecutable;
@@ -56,14 +63,16 @@ PlatformUpdates? platformUpdates({required String updatesDirectory}) {
   }
   final edition = editionUpdatePlatform(
     platform,
-    channel: ChannelSetup.channelBuild,
+    channel: !relay && ChannelSetup.channelBuild,
   );
   return PlatformUpdates(
     platform: edition,
     manifestUrl: manifestUrl,
     backend: IoUpdateBackend(
       directory: updatesDirectory,
-      userAgent: 'BaoCode/$currentAppVersion ($edition)',
+      publicKey: relay ? relayPublicKey : updatePublicKey,
+      userAgent:
+          '${relay ? 'MxouaiRelay' : 'BaoCode'}/$currentAppVersion ($edition)',
     ),
     installer: installer,
   );
@@ -471,7 +480,10 @@ rm -f "\$0"
 // --- Linux -------------------------------------------------------------------
 
 /// Where the package (tool/package_linux_deb.sh) installs the app.
-const linuxInstallDirectory = '/opt/baocode';
+const linuxPackage = bool.fromEnvironment('RELAY_CLIENT')
+    ? 'mxouai-relay'
+    : 'baocode';
+const linuxInstallDirectory = '/opt/$linuxPackage';
 
 /// The Linux build an app updates to: the one for the processor.
 @visibleForTesting
@@ -539,7 +551,7 @@ class LinuxUpdateInstaller implements UpdateInstaller {
       final result = await processes.run('dpkg-query', [
         '-W',
         r'-f=${Status}',
-        'baocode',
+        linuxPackage,
       ]);
       return result.exitCode == 0 &&
           '${result.stdout}'.contains('install ok installed');

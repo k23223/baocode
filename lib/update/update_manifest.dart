@@ -2,8 +2,13 @@
 
 import 'dart:convert';
 
+import 'update_signature.dart';
 import 'version.dart';
 
+const relayOrigin = 'https://dl.mxouai.com';
+const relayManifestUrl = '$relayOrigin/dl/desktop-manifest.json';
+const relayDownloadPage = '$relayOrigin/zh/';
+const relayPublicKey = 'PHLj/bbhUJhSBy3FSnJj5n8uMN7ZFmNB8Gg36uiKrd0=';
 const releaseRepository = 'k23223/baocode';
 const releasesUrl = 'https://github.com/$releaseRepository/releases';
 const defaultManifestUrl = '$releasesUrl/latest/download/latest.json';
@@ -132,6 +137,61 @@ class UpdateManifest {
   /// in it, else whichever there are.
   String? notesFor(String languageCode) =>
       notes[languageCode] ?? notes['en'] ?? notes.values.firstOrNull;
+
+  /// Only the signed body drives updates. The website reads the two outer fields.
+  static UpdateManifest parseRelay(
+    String text, {
+    String publicKey = relayPublicKey,
+  }) {
+    final envelope = jsonDecode(text);
+    if (envelope is! Map<String, dynamic> ||
+        envelope['signed'] is! String ||
+        envelope['signature'] is! String ||
+        !UpdateSignature.verify(
+          payload: utf8.encode('mxouai-relay-v1\n${envelope['signed']}'),
+          signature: envelope['signature'],
+          publicKey: publicKey,
+        )) {
+      throw const UpdateManifestException('Invalid Relay manifest signature');
+    }
+    final result = parse(
+      envelope['signed'],
+      policy: const UpdateUrlPolicy(extraOrigins: {relayOrigin}),
+    );
+    final version = result.version;
+    if (version.preRelease.isNotEmpty ||
+        version.build <= 0 ||
+        envelope['version'] != '$version' ||
+        result._invalidPlatforms.isNotEmpty) {
+      throw const UpdateManifestException('Invalid Relay release');
+    }
+    for (final entry in result._platforms.entries) {
+      final platform = entry.key;
+      final asset = entry.value;
+      final ext = switch (platform.split('-').first) {
+        'windows' => 'exe',
+        'macos' => 'zip',
+        'linux' => 'deb',
+        _ => '',
+      };
+      if (!RegExp(r'^(macos|windows|linux)-(arm64|x64)$').hasMatch(platform) ||
+          asset.url.toString() !=
+              '$relayOrigin/relay/$version/$platform.$ext' ||
+          !UpdateSignature.verify(
+            payload: UpdateSignature.payload(
+              version: '$version',
+              platform: platform,
+              size: asset.size,
+              sha256: asset.sha256,
+            ),
+            signature: asset.signature,
+            publicKey: publicKey,
+          )) {
+        throw UpdateManifestException('Invalid Relay asset: $platform');
+      }
+    }
+    return result;
+  }
 
   /// Reads [text]; download links have to be ones [policy] allows. Throws
   /// an [UpdateManifestException] when it is not a manifest.

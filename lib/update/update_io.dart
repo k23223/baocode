@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'update_manifest.dart';
 import 'update_service.dart';
 import 'update_signature.dart';
 import 'version.dart';
@@ -50,6 +51,7 @@ class IoUpdateBackend implements UpdateBackend {
     final client = _newClient();
     try {
       final request = await client.getUrl(url).timeout(timeout);
+      if (publicKey == relayPublicKey) request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(timeout);
       if (response.statusCode != HttpStatus.ok) {
@@ -195,6 +197,7 @@ class IoUpdateBackend implements UpdateBackend {
     required int from,
   }) async {
     final request = await client.getUrl(url).timeout(timeout);
+    if (publicKey == relayPublicKey) request.followRedirects = false;
     if (from > 0) request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-');
     return request.close().timeout(timeout);
   }

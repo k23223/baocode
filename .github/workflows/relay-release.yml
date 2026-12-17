@@ -108,7 +108,9 @@ jobs:
         with:
           name: relay-macos
           if-no-files-found: error
-          path: build/installers/1元中转-*.dmg
+          path: |
+            build/installers/1元中转-*.dmg
+            build/installers/1元中转-*-mac-*.zip
       - name: Forget signing keys
         if: always()
         run: |
@@ -280,11 +282,13 @@ jobs:
           source="dist/1元中转-${VERSION%%+*}"
           for arch in arm64 x64; do
             mv "$source-$arch.dmg" "$base-macos-$arch.dmg"
+            mv "$source-mac-$arch.zip" "$base-macos-$arch.zip"
           done
           mv "$source-setup.exe" "$base-windows-x64.exe"
           mv "$source-setup-arm64.exe" "$base-windows-arm64.exe"
           mv "$source-linux-amd64.deb" "$base-linux-x64.deb"
           mv "$source-linux-arm64.deb" "$base-linux-arm64.deb"
+          printf '%s\n' "$VERSION" > dist/relay-version.txt
           cp remote-assets/MxouaiRelay-*.gz dist/
           cp remote-assets/servers.json "$base-servers.json"
           while read -r url; do test -f "dist/${url##*/}"; done < <(jq -r '.files[].url' remote-assets/servers.json)

@@ -859,10 +859,8 @@ void followSettingsFiles(SettingsFiles files) {
 }
 
 /// The app's updates (lib/update/): looked for as settings.json's
-/// `update.mode` says, from baocode.dev, installed as the app quits. None
-/// where the build does not update itself.
+/// `update.mode` says, installed on a confirmed Restart to Update.
 UpdateController? _startUpdates(SettingsFiles files) {
-  if (AppPlatform.isRelayClient) return null;
   final platform = platformUpdates(
     updatesDirectory: DataDirectory.current.updatesDir,
   );

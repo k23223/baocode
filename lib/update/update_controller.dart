@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import '../ide/ide_notifications.dart';
 import '../l10n/l10n.dart';
-import 'update_manifest.dart' show releasesUrl;
+import '../platform/app_platform.dart';
+import 'update_manifest.dart' show relayDownloadPage, releasesUrl;
 import 'update_service.dart';
 import 'version.dart';
 
@@ -34,8 +35,11 @@ class UpdateController {
   final Future<void> Function(String path)? openFile;
 
   /// Release notes for the version offered by the updater.
-  static Uri changelogUrl(AppVersion version) =>
-      Uri.parse('$releasesUrl/tag/v${version.marketing}');
+  static Uri changelogUrl(AppVersion version) => Uri.parse(
+    AppPlatform.isRelayClient
+        ? relayDownloadPage
+        : '$releasesUrl/tag/v${version.marketing}',
+  );
 
   bool _restarting = false;
 

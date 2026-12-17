@@ -50,7 +50,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 DisableProgramGroupPage=yes
-CloseApplications=force
+CloseApplications=yes
+RestartApplications=no
 SetupLogging=yes
 
 [Languages]
@@ -66,3 +67,37 @@ Name: "{autodesktop}\1元中转"; Filename: "{app}\mxouai-relay.exe"; Tasks: des
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
+
+[Run]
+Filename: "{app}\mxouai-relay.exe"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
+
+[Code]
+function OpenProcess(Access: DWORD; InheritHandle: BOOL; ProcessId: DWORD): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Timeout: DWORD): DWORD;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function InitializeSetup: Boolean;
+var
+  Pid: Integer;
+  App: THandle;
+begin
+  Result := True;
+  Pid := StrToIntDef(ExpandConstant('{param:WAITPID|0}'), 0);
+  if Pid <= 0 then Exit;
+  App := OpenProcess($00100000, False, Pid);
+  if App = 0 then Exit;
+  Result := WaitForSingleObject(App, 120000) = 0;
+  CloseHandle(App);
+end;
+
+function RelaunchRequested: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then Result := True;
+end;

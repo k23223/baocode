@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../platform/app_platform.dart';
 import 'update_manifest.dart';
 import 'update_settings.dart';
 import 'version.dart';
@@ -76,7 +77,9 @@ abstract interface class PreparedUpdate {
 class ManualUpdateRequired implements Exception {
   const ManualUpdateRequired(this.reason);
 
-  static final downloadPage = Uri.parse('$releasesUrl/latest');
+  static Uri get downloadPage => Uri.parse(
+    AppPlatform.isRelayClient ? relayDownloadPage : '$releasesUrl/latest',
+  );
 
   final String reason;
 
@@ -393,10 +396,12 @@ class UpdateService extends ChangeNotifier {
     _setStatus(UpdateStatus.checking);
     try {
       final text = await backend.fetchManifest(manifestUrl);
-      final manifest = UpdateManifest.parse(
-        text,
-        policy: UpdateUrlPolicy.forManifest(manifestUrl),
-      );
+      final manifest = manifestUrl.toString() == relayManifestUrl
+          ? UpdateManifest.parseRelay(text)
+          : UpdateManifest.parse(
+              text,
+              policy: UpdateUrlPolicy.forManifest(manifestUrl),
+            );
       store.lastChecked = _now();
       _installed = manifest.version.marketing == current.marketing
           ? manifest
@@ -522,6 +527,17 @@ class UpdateService extends ChangeNotifier {
     final release = _release;
     if (release == null) throw StateError('No update to install');
     final file = await download();
+    if (manifestUrl.toString() == relayManifestUrl) {
+      final latest = UpdateManifest.parseRelay(
+        await backend.fetchManifest(manifestUrl),
+      );
+      if (latest.version != release.version ||
+          latest.assetFor(release.platform)?.sha256 != release.asset.sha256) {
+        throw StateError('Relay release changed. Check for updates again.');
+      }
+      // Re-check the cached file immediately before passing it to the installer.
+      return installer.prepare(await backend.download(release), release);
+    }
     return installer.prepare(file, release);
   }
 
