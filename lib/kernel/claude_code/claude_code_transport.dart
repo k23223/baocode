@@ -59,7 +59,7 @@ class ClaudeLaunch {
     this.persist = true,
     this.env,
     this.builtinCore = false,
-    this.agy = false,
+    this.pluginId,
     this.settingsPath,
     this.promptPath,
     this.directories = const [],
@@ -183,10 +183,10 @@ class ClaudeLaunch {
   /// the session's model or one its roles pick (ModelProviders.builtinCoreOnly).
   final bool builtinCore;
 
-  /// Whether it runs on Google's Antigravity CLI (`agy`, over ACP), the
-  /// session's model one of its: [model] its id, [effort] its thinking
-  /// level, [env] none.
-  final bool agy;
+  /// Agent plugin id to run via `PluginClaudeTransport` (locally or on a
+  /// remote host) when the picked model belongs to an enabled plugin
+  /// (`@plugin:<pluginId>/<modelId>`).
+  final String? pluginId;
 
   /// A file the flag settings ([settings]) are written to, given in their
   /// place: so that a key in them is in no command line.
@@ -245,7 +245,7 @@ class ClaudeLaunch {
     persist: persist,
     env: env ?? this.env,
     builtinCore: builtinCore,
-    agy: agy,
+    pluginId: pluginId,
     settingsPath: settingsPath ?? this.settingsPath,
     promptPath: promptPath ?? this.promptPath,
     directories: directories,
@@ -289,6 +289,15 @@ class ClaudeLaunch {
     ...switchSettings(switches),
     'env': {
       ...unsetEnvironment,
+      if (autocompact case final tokens?) ...{
+        // `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the shell or the user's
+        // `~/.claude/settings.json` takes precedence over `--autocompact`;
+        // clear it whenever BaoCode picks the context window (and clear
+        // `CLAUDE_CODE_DISABLE_1M_CONTEXT` when picking above 200K), still
+        // letting a provider's explicit `env` win below.
+        'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '',
+        if (tokens > 200000) 'CLAUDE_CODE_DISABLE_1M_CONTEXT': '',
+      },
       ...?env,
       if (directories.isNotEmpty && folderInstructions)
         ...additionalDirectoriesEnvironment,

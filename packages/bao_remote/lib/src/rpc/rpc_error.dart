@@ -1,4 +1,3 @@
-import '../acp/agy_runtime.dart';
 import '../claude/claude_unavailable.dart';
 import '../files/ide_file.dart';
 import '../git/git_types.dart';
@@ -59,6 +58,15 @@ class RpcError {
     IdeFileAccessDeniedException(:final path) => _typed(error, 'accessDenied', {
       'path': path,
     }),
+    // Before the base: `runGit` throws this on the host when Git is not
+    // installed there, and the welcome screen decides on it (Install Git,
+    // not Initialize Repository). The refusal needs no case of its own:
+    // the service probes for it here, where the screen is.
+    IdeGitUnavailableException(:final message, :final notInstalled) => _typed(
+      error,
+      'gitUnavailable',
+      {'message': message, if (notInstalled) 'notInstalled': true},
+    ),
     IdeGitException(:final message) => _typed(error, 'git', {
       'message': message,
     }),
@@ -77,18 +85,6 @@ class RpcError {
       'claudeUnavailable',
       {'message': message, 'detail': ?detail},
     ),
-    AgyUnavailable(
-      :final message,
-      :final notInstalled,
-      :final signIn,
-      :final detail,
-    ) =>
-      _typed(error, 'agyUnavailable', {
-        'message': message,
-        if (notInstalled) 'notInstalled': true,
-        if (signIn) 'signIn': true,
-        'detail': ?detail,
-      }),
     LspInstallException(:final message, :final detail) => _typed(
       error,
       'lspInstall',
@@ -160,6 +156,10 @@ class RpcError {
       'exists' => IdeFileExistsException(path()),
       'accessDenied' => IdeFileAccessDeniedException(path()),
       'git' => IdeGitException(text()),
+      'gitUnavailable' => IdeGitUnavailableException(
+        text(),
+        notInstalled: data['notInstalled'] == true,
+      ),
       'claudeNotInstalled' => ClaudeNotInstalled(
         text(),
         detail: data['detail'] as String?,
@@ -170,12 +170,6 @@ class RpcError {
       ),
       'claudeUnavailable' => ClaudeUnavailable(
         text(),
-        detail: data['detail'] as String?,
-      ),
-      'agyUnavailable' => AgyUnavailable(
-        text(),
-        notInstalled: data['notInstalled'] == true,
-        signIn: data['signIn'] == true,
         detail: data['detail'] as String?,
       ),
       'lspInstall' => LspInstallException(
