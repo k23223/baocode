@@ -49,7 +49,6 @@ jobs:
     environment: release
     env:
       MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-      NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
     steps:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
@@ -77,13 +76,6 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/certificate.p12"
-      - name: Put the notary key in a file
-        if: env.NOTARY_KEY != ''
-        env:
-          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
-        run: |
-          echo "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
-          echo "BAOCODE_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
       - run: brew install create-dmg
       - uses: actions/download-artifact@v7
         with:
@@ -92,14 +84,10 @@ jobs:
       - name: Build and package
         env:
           BAOCODE_MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-          BAOCODE_NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          BAOCODE_NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: |
           set -eu
-          test -n "$BAOCODE_MACOS_SIGN_IDENTITY" && test "$BAOCODE_MACOS_SIGN_IDENTITY" != '-' || exit 1
-          test -s "$BAOCODE_NOTARY_KEY"
-          test -n "$BAOCODE_NOTARY_KEY_ID"
-          test -n "$BAOCODE_NOTARY_ISSUER"
+          if [ -z "$MACOS_CERTIFICATE" ]; then unset BAOCODE_MACOS_SIGN_IDENTITY; fi
+          if [ -n "$MACOS_CERTIFICATE" ]; then test -n "$BAOCODE_MACOS_SIGN_IDENTITY"; fi
           dart run tool/build_macos.dart --remote-built
           for arch in arm64 x64; do
             app="build/macos/thin/$arch/1元中转.app"
@@ -107,9 +95,17 @@ jobs:
             test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = 47
             test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 2.0.14
             test "$(lipo -archs "$app/Contents/MacOS/1元中转")" = "${arch/x64/x86_64}"
-            codesign -dv --verbose=2 "$app" 2>&1 | grep '^Authority=Developer ID Application:'
-            xcrun stapler validate "$app"
-            xcrun stapler validate "build/installers/1元中转-2.0.14-$arch.dmg"
+            dmg="build/installers/1元中转-2.0.14-$arch.dmg"
+            if [ -z "$MACOS_CERTIFICATE" ]; then
+              codesign -dv --verbose=2 "$app" 2>&1 | grep '^Signature=adhoc'
+              codesign --sign - "$dmg"
+              echo "$arch ad hoc, internal testing only, not notarized" >> "$GITHUB_STEP_SUMMARY"
+            else
+              codesign -dv --verbose=2 "$app" 2>&1 | grep '^Authority=Developer ID Application:'
+              echo "$arch Developer ID, not notarized" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            codesign --verify --strict "$dmg"
+            hdiutil verify "$dmg"
             unzip -tq "build/installers/1元中转-2.0.14-mac-$arch.zip"
           done
       - name: Launch packaged app
@@ -131,7 +127,7 @@ jobs:
         if: always()
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
-          rm -f "$RUNNER_TEMP/notary.p8"
+          rm -f "$RUNNER_TEMP/certificate.p12"
 
   windows:
     name: Build Windows installer (${{ matrix.arch }})
