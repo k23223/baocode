@@ -38,7 +38,24 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: ./.github/workflows/relay-build-remote.yml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: remote
+          run-id: 50049540780
+          github-token: ${{ github.token }}
+          path: remote
+      - name: Point verified server builds to the download site
+        working-directory: remote
+        run: |
+          echo '6cd2e620de6c8e0dbcd09672aa4024148e3f26c77769125fce593f7b3556876b  servers.json' | sha256sum -c -
+          sed -i 's@https://github.com/k23223/baocode/releases/download/server-@https://dl.mxouai.com/servers/@g' servers.json
+          jq -e '.files | length == 7 and all(.[]; .url | startswith("https://dl.mxouai.com/servers/2.0.14.47-347c6d6dcc5a/"))' servers.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: remote
+          path: remote/*
 
   windows:
     name: Build Windows installer (${{ matrix.arch }})
@@ -215,7 +232,7 @@ jobs:
           jq -r '.files | to_entries[] | [.key, .value.url, .value.size, .value.sha256] | @tsv' remote-assets/servers.json > entries.tsv
           while read -r platform url size digest; do
             file="baocode-server-$platform.gz"
-            test "$url" = "https://github.com/$GITHUB_REPOSITORY/releases/download/server-$version/$file"
+            test "$url" = "https://dl.mxouai.com/servers/$version/$file"
             if [[ "$platform" == darwin-* ]]; then continue; fi
             test "$(stat -c %s "remote-assets/$file")" = "$size"
             echo "$digest  remote-assets/$file" | sha256sum -c -
