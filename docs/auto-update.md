@@ -6,9 +6,11 @@ BaoCode 的自动检查与升级：怎么工作、服务端约定、签名、出
 - 平台：macOS（Apple silicon 和 Intel 各一个包）、Windows（x64）
 - 代码：`lib/update/`，测试：`test/update/`，发布工具：`tool/release_manifest.dart`
 
-## 1元中转独立更新（2026-12-17）
+## 1元中转独立更新
 
-本文后续章节描述 BaoCode。Relay 使用 `https://dl.mxouai.com/dl/desktop-manifest.json`，手动下载在 `https://dl.mxouai.com/zh/`。现有旧客户端跳过更新，首次要手动安装支持此功能的版本。首份清单声明 `2.0.14+47`，自动安装列表为空，原有六个安装包仍可手动下载。旧版没有 macOS 更新 ZIP，Windows 安装器也没有等待退出与重启支持。
+`1yuan` 分支正式发版请先看 [Relay 发版手册](relay-release.md)。Mac 本机构建，Windows 和 Linux 由 GitHub 构建并由分发服务器直拉。下方第 2～4 步的全量本地签名命令仅适用于签名端已持有全部附件的情况；直拉模式按手册第 6 节操作。
+
+Relay 使用 `https://dl.mxouai.com/dl/desktop-manifest.json`，手动下载在 `https://dl.mxouai.com/zh/`。`2.0.14+47` 最初的过渡清单没有自动安装附件；后来同版本已重新部署支持自动更新的六平台安装包和两个 macOS 更新 ZIP。仍使用早期不支持更新的客户端需手动覆盖安装一次。本文其余 BaoCode 章节不适用于 Relay 正式发布。
 
 默认启动 10 秒后检查，每 5 分钟复查。沿用 `update.mode` 和上游更新提示、跳过与手动检查。自动下载完成后，由用户选择重启更新，退出被取消则解除安装。普通退出不会安装。完整版本按数字比较，再比构建号。Relay 只接受独立 Ed25519 公钥签发的稳定版清单和对应平台包，固定本站地址且禁止重定向。安装前重新核对清单及缓存。Mac 用 ZIP，检查应用标识并沿用上游代码签名和团队校验。Windows 用 Relay AppId、原安装路径和等待退出参数。Linux 仅对已安装的 `mxouai-relay` 包通过 pkexec 请求授权，缺少条件时使用手动下载。
 
@@ -18,7 +20,9 @@ BaoCode 的自动检查与升级：怎么工作、服务端约定、签名、出
 2. 在可信构建环境准备已验收附件和同次构建的 `relay-version.txt`。文件前缀为 `MxouaiRelay-<主版本.次版本.补丁>-`，后接 `macos-{arm64,x64}.{dmg,zip}`、`windows-{arm64,x64}.exe`、`linux-{arm64,x64}.deb`。核对 CI 摘要、原生签名、产品身份、架构和实际版本，完成各端安装验证。工具校验文件名、版本记录与字节完整性，原生身份核验属于发版验收。
 3. 使用 Python 3 和 OpenSSL 3 以上执行 `python3 -I tool/relay_update.py sign "$DIST" "$VERSION" "$PUB_DATE" --key "$RELAY_SIGNING_KEY"`。版本须含正整数构建号，日期用 UTC ISO 8601。专用 Ed25519 PEM 私钥仅保存在可信签名端，另做加密离线备份。清单外层给网站提供版本与日期，`signed` 字段按原始 UTF-8 内容连同前缀 `mxouai-relay-v1\n` 验签。内层包含六个更新包和两个手动 DMG 的摘要。每个更新包另按第 6 节的格式独立签名。
 4. 仅传送上述八个包和 `desktop-manifest.json` 至服务器独立暂存目录。在服务器执行 `flock /root/releases/.relay-update.lock python3 -I /root/releases/relay_update.py activate "$STAGE" /root/releases`。工具验证签名和摘要、拒绝同版或降级，先写入按完整版本隔离的 `/relay/<版本>/`，再原子切换 `public` 软链。原手动下载别名随同一指针切换。旧 `sync-latest.py` 不参与新流程。清单路由需禁止缓存，版本路径需保留 `+` 字符。部署后复核公网清单、六个手动别名和六个更新包。
-5. 如需撤回，原子切回上一次已验签的 `public` 目标，复核公网清单与下载摘要。保留已有版本目录以支持在途下载。已升级的用户需另发更高版本修复。若发布过程中断，检查已写入的版本目录和当前指针，确认未启用后再隔离残余目录并重试。
+5. 每次正式发版均按本站实际发布的 `X.Y.Z`（去掉构建号）同步双语更新日志。记录 [baocode-dev/baocode](https://github.com/baocode-dev/baocode) 的 `main` 提交号，按该提交的 `release-notes/X.Y.Z.zh.md` 和 `release-notes/X.Y.Z.en.md` 原文发布。可从同一提交的 `site/zh/changelog.html` 和 `site/changelog.html` 提取 `#vX.Y.Z` 区块。日期取上游对应正式 Release `vX.Y.Z` 的发布时间（`published_at`），不用本站部署日期。备份两份线上页面，保留本站品牌、导航、下载链接及历史版本。安装限制和部署说明放在日志之外，不引入更高版本。
+6. 上线后刷新[中文日志](https://dl.mxouai.com/zh/changelog)和[英文日志](https://dl.mxouai.com/changelog)，确认实际显示语言和首条版本。逐段、逐项对照渲染文本与对应上游原文，核对发布日期、历史锚点和下载链接，将来源提交、验证结果和备份位置写入部署记录。
+7. 如需撤回，原子切回上一次已验签的 `public` 目标，复核公网清单与下载摘要。保留已有版本目录以支持在途下载。已升级的用户需另发更高版本修复。若发布过程中断，检查已写入的版本目录和当前指针，确认未启用后再隔离残余目录并重试。
 
 ## 目录
 

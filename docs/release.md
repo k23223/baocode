@@ -1,5 +1,7 @@
 # 版本与发布
 
+> **1元中转（`1yuan`）正式发版**：请按 [Relay 上游同步、构建与分发手册](relay-release.md) 操作。以下 BaoCode 的 GitHub Latest 流程不适用于 Relay 下载站。
+
 BaoCode 的版本号怎么定、一个版本怎么发出去、发到哪里、已安装的应用怎么拿到它，以及第一次发布前要准备什么。应用这一侧怎么检查、下载、校验、安装，见 [auto-update.md](auto-update.md)。
 
 ## 本仓库的发布地址
