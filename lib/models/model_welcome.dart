@@ -173,7 +173,7 @@ class _ModelWelcomeState extends State<ModelWelcome>
           animation: _step(.3, .7),
           child: WelcomeHeading(
             title: l10n.modelWelcomeTitle,
-            lead: l10n.modelWelcomeLead,
+            lead: l10n.modelWelcomeLead(appDisplayName),
           ),
         ),
         const SizedBox(height: 10),

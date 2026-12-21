@@ -824,7 +824,7 @@ class _WindowHeaderState extends State<WindowHeader> {
       ],
       HeaderMenu.help => [
         HeaderMenuItem(
-          l10n.menuAboutBaoCode,
+          l10n.menuAboutBaoCode(appDisplayName),
           onSelected: () => showAboutBaoCode(context),
         ),
       ],

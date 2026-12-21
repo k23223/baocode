@@ -6,6 +6,7 @@ import 'package:bao_remote/client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../ide/file_service.dart';
 import '../ide/git/git_repository.dart';
 import '../ide/git/repository_scan.dart';
@@ -722,7 +723,7 @@ class SshHosts extends ChangeNotifier {
       onCode: (host, client, cwd, args) async {
         final open = onCode;
         return open == null
-            ? 'BaoCode cannot open files from here.'
+            ? '${AppPlatform.appName} cannot open files from here.'
             : open(host, client, cwd, args);
       },
     )..addListener(notifyListeners);
@@ -808,8 +809,11 @@ class SshHosts extends ChangeNotifier {
   }
 
   /// WSL distributions' launcher: `ssh` never run.
-  Future<SshLauncher> _makeWslLauncher() async =>
-      SshLauncher(ssh: 'ssh', binaries: await _serverBinaries());
+  Future<SshLauncher> _makeWslLauncher() async => SshLauncher(
+    productName: AppPlatform.appName,
+    ssh: 'ssh',
+    binaries: await _serverBinaries(),
+  );
 
   Future<SshLauncher> _makeLauncher() async {
     final bundled = p.join(
@@ -846,6 +850,7 @@ class SshHosts extends ChangeNotifier {
     }
     appEvent('ssh', 'client (source=$source, version=$version)');
     return SshLauncher(
+      productName: AppPlatform.appName,
       ssh: ssh,
       binaries: await _serverBinaries(),
       prompter: _promptWithLog,

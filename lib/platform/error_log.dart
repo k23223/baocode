@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'app_platform.dart';
 import '../update/version.dart';
 import 'event_log.dart';
 
@@ -62,7 +63,6 @@ class ErrorLog {
       return platform?.call(error, stack) ?? false;
     };
   }
-
 
   /// An error the framework caught: in a build, a layout, a paint, a
   /// gesture's handler.
@@ -152,7 +152,7 @@ class ErrorLog {
         file.renameSync(previousPath);
       }
       _append(
-        '--- BaoCode $appVersionString · ${Platform.operatingSystem} '
+        '--- ${AppPlatform.appName} $appVersionString · ${Platform.operatingSystem} '
         '${Platform.operatingSystemVersion} · '
         '${_clock().toIso8601String()} ---\n',
       );

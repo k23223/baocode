@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:bao_agent/bao_agent.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../../platform/app_platform.dart';
 import '../../chat/chat_models.dart' show ImageAttachment;
 import '../../models/launch_environment.dart';
 import '../../models/model_provider.dart';
@@ -275,6 +276,7 @@ Future<(String, int)> _runBuiltin(
   }
   environment.addAll(ClaudeEnvironment.stateDirectory(base));
   final options = EngineOptions(
+    productName: AppPlatform.appName,
     // Elsewhere than a project, unless it is to look at one.
     cwd: switch (tools?.directory) {
       final directory? when Directory(directory).existsSync() => directory,

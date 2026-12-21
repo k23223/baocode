@@ -1,3 +1,5 @@
+import '../../platform/app_platform.dart';
+
 import 'package:flutter/foundation.dart';
 
 /// Settings → General → Claude Code: what runs a Claude Code session
@@ -36,8 +38,8 @@ enum ClaudeCore {
   static Listenable changes = const _Never();
 
   /// Why [builtin] has nothing to run on: no upstream turned on.
-  static const noModel =
-      'No model to run on: BaoCode\'s own core runs on the upstreams of '
+  static String get noModel =>
+      'No model to run on: ${AppPlatform.appName}\'s own core runs on the upstreams of '
       'Settings → Models. Add one there, or switch the core to the Claude '
       'Code CLI in Settings → General.';
 }

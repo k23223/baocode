@@ -131,7 +131,7 @@ class _AccountRow extends StatelessWidget {
     final answer = await showIdeDialog(
       context,
       message: l10n.accountsSignOutTitle(account.login, forge),
-      detail: l10n.accountsSignOutDetail(forge),
+      detail: l10n.accountsSignOutDetail(appDisplayName, forge),
       buttons: [l10n.accountsSignOut, l10n.accountsRevoke(forge)],
     );
     switch (answer) {
@@ -162,11 +162,14 @@ Uri forgeRevokePage(ForgeAccount account) => account.base.replace(
 Uri forgeNewTokenPage(ForgeKind kind, Uri site) => switch (kind) {
   ForgeKind.github => site.replace(
     path: '/settings/tokens/new',
-    queryParameters: {'scopes': 'repo,read:user', 'description': 'BaoCode'},
+    queryParameters: {
+      'scopes': 'repo,read:user',
+      'description': appDisplayName,
+    },
   ),
   ForgeKind.gitlab => site.replace(
     path: '/-/user_settings/personal_access_tokens',
-    queryParameters: {'name': 'BaoCode', 'scopes': 'api'},
+    queryParameters: {'name': appDisplayName, 'scopes': 'api'},
   ),
   ForgeKind.gitee => site.replace(path: '/profile/personal_access_tokens/new'),
   ForgeKind.gitcode => site.replace(path: '/setting/token-classic'),
@@ -259,6 +262,7 @@ class _ForgeTokenDialogState extends State<ForgeTokenDialog> {
         context,
         message: context.l10n.accountsCertificateTitle,
         detail: context.l10n.accountsCertificateDetail(
+          appDisplayName,
           error.host,
           error.issuer.isEmpty ? error.subject : error.issuer,
           error.sha256,
@@ -464,7 +468,10 @@ class _ForgeDeviceDialogState extends State<ForgeDeviceDialog> {
         children: [
           if (code != null) ...[
             Text(
-              l10n.accountsBrowserDetail(code.verificationUrl.host),
+              l10n.accountsBrowserDetail(
+                appDisplayName,
+                code.verificationUrl.host,
+              ),
               style: _text(),
             ),
             const SizedBox(height: 10),

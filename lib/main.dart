@@ -1300,7 +1300,7 @@ class _BaoCodeAppState extends State<BaoCodeApp>
 
   Widget _workbenchApp(AppWindow window) => _withoutSemantics(
     MaterialApp(
-      title: AppPlatform.isRelayClient ? '1元中转' : 'BaoCode',
+      title: appDisplayName,
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       themeAnimationDuration: Duration.zero,

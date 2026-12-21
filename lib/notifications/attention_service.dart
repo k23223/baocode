@@ -177,13 +177,13 @@ class AttentionService {
           (id: _id(thread), title: thread.localizedTitle(l10n)),
       ],
       tooltip: waiting.isEmpty
-          ? 'BaoCode'
-          : 'BaoCode · ${l10n.trayWaitingCount(waiting.length)}',
+          ? appDisplayName
+          : '$appDisplayName · ${l10n.trayWaitingCount(waiting.length)}',
       labels: {
-        'show': l10n.trayShow,
+        'show': l10n.trayShow(appDisplayName),
         'waiting': l10n.trayWaiting,
         if (running > 0) 'running': l10n.trayRunning(running),
-        'quit': l10n.trayQuit,
+        'quit': l10n.trayQuit(appDisplayName),
       },
     );
     if (_trayShown && tray == _tray) return;

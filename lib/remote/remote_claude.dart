@@ -18,6 +18,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../kernel/agent_kernel.dart';
 import '../kernel/claude_code/claude_code_transport.dart';
 import '../kernel/claude_code/claude_core_setting.dart';
@@ -52,7 +53,7 @@ const remoteClaudeInstallCommand =
 /// Why a remote session without an upstream model cannot fall back to
 /// BaoCode's own core on [host].
 String remoteClaudeNoModel(String host) =>
-    'No model to run on ${RemoteLocation.hostName(host)}: BaoCode\'s own core '
+    'No model to run on ${RemoteLocation.hostName(host)}: ${AppPlatform.appName}\'s own core '
     'runs on the upstreams of Settings → Models. Add one there, or switch '
     'this server\'s core to the Claude Code CLI in Settings → SSH.';
 
@@ -67,7 +68,7 @@ Future<ClaudeCodeTransport> startClaude(ClaudeLaunch launch) async {
     if (launch.builtinCore && launch.env != null) return startDartCore(launch);
     // On this machine: BaoCode's own core, unless the CLI is picked.
     return switch (ClaudeCore.current()) {
-      ClaudeCore.builtin when launch.env == null => throw const ClaudeNoModel(
+      ClaudeCore.builtin when launch.env == null => throw ClaudeNoModel(
         ClaudeCore.noModel,
       ),
       ClaudeCore.builtin => startDartCore(launch),
@@ -80,10 +81,7 @@ Future<ClaudeCodeTransport> startClaude(ClaudeLaunch launch) async {
   return RemoteClaudeTransport.start(SshHosts.instance[host], launch);
 }
 
-Future<String> _remoteWorkspaceScratchDir(
-  String host,
-  String remoteCwd,
-) async {
+Future<String> _remoteWorkspaceScratchDir(String host, String remoteCwd) async {
   final manager = KernelPluginManager.current;
   final handoffDir = manager is IoKernelPluginManager
       ? manager.handoffDir
@@ -724,7 +722,7 @@ class RemoteClaudeTransport implements ClaudeCodeTransport {
             '${error.detail ?? error.message}\n\nInstall it there, in a '
             'terminal of the project:\n$remoteClaudeInstallCommand\n\n'
             'Or switch this server\'s core to Claude Code CLI in '
-            'Settings → SSH to have BaoCode install it automatically.',
+            'Settings → SSH to have ${AppPlatform.appName} install it automatically.',
       );
     } on ClaudeUnavailable catch (error) {
       throw ClaudeUnavailable(

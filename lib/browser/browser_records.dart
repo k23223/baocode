@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../platform/app_platform.dart';
 import 'browser_bridge.dart';
 
 /// What the shared tabs' pages log and load, kept from the first time
@@ -521,7 +522,7 @@ class BrowserRecords {
     }
     dialog
       ..answer = accept ? 'accepted' : 'dismissed'
-      ..by = asked == null ? 'BaoCode' : 'browser_dialog';
+      ..by = asked == null ? AppPlatform.appName : 'browser_dialog';
     unawaited(
       tab.browser
           .cdp(tab.tabId, 'Page.handleJavaScriptDialog', {
@@ -1031,7 +1032,7 @@ class BrowserDialog {
   /// `accepted`, `dismissed`; null while it is open.
   String? answer;
 
-  /// Who answered: `BaoCode` (while an agent acted), `browser_dialog`,
+  /// Who answered: the app (while an agent acted), `browser_dialog`,
   /// `the user`.
   String? by;
 

@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
+import 'app_platform.dart';
 import '../update/version.dart';
 
 /// What the app went through, one line each, in `logs/events.log`
@@ -152,7 +153,7 @@ class EventLog {
       }
     }
     _append(
-      '--- BaoCode $appVersionString · ${Platform.operatingSystem} '
+      '--- ${AppPlatform.appName} $appVersionString · ${Platform.operatingSystem} '
       '${Platform.operatingSystemVersion} · pid $pid ---\n'
       '${immediateUnannounced ?? ''}',
     );

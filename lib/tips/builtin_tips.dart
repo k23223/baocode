@@ -30,7 +30,7 @@ List<FeatureTip> builtInFeatureTips(AppSettings settings) => [
     title: (l10n) => AppPlatform.isMacOS
         ? l10n.generalSettingsContextMenuFinder
         : l10n.generalSettingsContextMenuExplorer,
-    body: (l10n) => l10n.tipContextMenuBody,
+    body: (l10n) => l10n.tipContextMenuBody(appDisplayName),
     icon: Codicons.listSelection,
     settings: SettingsSection.general,
     triggers: {
@@ -44,7 +44,7 @@ List<FeatureTip> builtInFeatureTips(AppSettings settings) => [
       final l10n = at.context.l10n;
       try {
         await ContextMenu.install((
-          agent: l10n.contextMenuOpenWith('BaoCode'),
+          agent: l10n.contextMenuOpenWith(appDisplayName),
           ide: l10n.contextMenuOpenWith('Fast Ide'),
         ));
       } on ContextMenuException catch (error) {
@@ -56,7 +56,8 @@ List<FeatureTip> builtInFeatureTips(AppSettings settings) => [
   FeatureTip(
     id: FeatureTipIds.shellCommand,
     title: (l10n) => l10n.tipShellCommandTitle(ShellCommand.displayName),
-    body: (l10n) => l10n.tipShellCommandBody(ShellCommand.displayName),
+    body: (l10n) =>
+        l10n.tipShellCommandBody(appDisplayName, ShellCommand.displayName),
     icon: Codicons.terminal,
     settings: SettingsSection.general,
     triggers: {

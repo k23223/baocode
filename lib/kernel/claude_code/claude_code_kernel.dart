@@ -7,6 +7,7 @@ import 'package:bao_remote/client.dart' show SshCore;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../platform/app_platform.dart';
 import '../../channel/channel_setup.dart';
 import '../../chat/chat_models.dart';
 import '../../chat/composer/paste_store.dart';
@@ -3770,7 +3771,7 @@ class ClaudeCodeKernel
     bool builtinLogin = true,
   }) {
     if (_tooOld(stderr)) {
-      return 'Claude Code is older than BaoCode needs. Update it '
+      return 'Claude Code is older than ${AppPlatform.appName} needs. Update it '
           '(`claude update`) and try again.';
     }
     final lower = stderr.toLowerCase();

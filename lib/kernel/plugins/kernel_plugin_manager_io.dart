@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart' show Icons;
 import 'package:path/path.dart' as p;
 
+import '../../platform/app_platform.dart';
 import '../../models/secret_store.dart';
 import '../../platform/data_dir.dart'
     show DataDirectory, expandDataDirectory, writeFileAtomically;
@@ -1082,7 +1083,7 @@ class IoKernelPluginManager extends KernelPluginManager {
               entry.rev != state.rev) {
             if (!entry.isCompatibleWithApp(_appVersion)) {
               throw PluginInstallException(
-                'A newer version of "${existing.id}" requires BaoCode '
+                'A newer version of "${existing.id}" requires ${AppPlatform.appName} '
                 '${entry.minAppVersion} or newer '
                 '(current: ${_appVersion.marketing}).',
               );

@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:bao_editor/monaco/flutter/editor_keybindings.dart';
 
+import '../platform/app_platform.dart';
 import '../ide/editor_minimap_setting.dart';
 import '../ide/editor_word_wrap.dart';
 import '../ide/explorer_history.dart'
@@ -180,9 +181,9 @@ final Map<String, CommandInfo> commandCatalog = {
       'Reset Feature Tips',
       category: 'Help',
     ),
-    const CommandInfo(
+    CommandInfo(
       starOnGitHubCommandId,
-      'Star BaoCode on GitHub',
+      'Star ${AppPlatform.appName} on GitHub',
       category: 'Help',
     ),
     const CommandInfo(

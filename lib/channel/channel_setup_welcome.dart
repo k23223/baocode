@@ -183,7 +183,9 @@ class _ChannelSetupWelcomeState extends State<ChannelSetupWelcome>
     if (account.signedIn) {
       unawaited(account.settle());
     } else {
-      unawaited(account.signIn(title: _gate.channel?.info.name ?? 'BaoCode'));
+      unawaited(
+        account.signIn(title: _gate.channel?.info.name ?? appDisplayName),
+      );
     }
   }
 
@@ -287,16 +289,16 @@ class _ChannelSetupWelcomeState extends State<ChannelSetupWelcome>
     switch (stage) {
       case ChannelStage.setup when failed:
         title = l10n.channelSetupOpenFailedTitle;
-        text = l10n.channelSetupOpenFailed;
+        text = l10n.channelSetupOpenFailed(appDisplayName);
       case ChannelStage.setup when waiting:
         title = l10n.channelSetupWaitingTitle;
-        text = l10n.channelSetupWaiting;
+        text = l10n.channelSetupWaiting(appDisplayName);
       case ChannelStage.setup:
         title = l10n.channelSetupStepTitle;
-        text = l10n.channelSetupStep;
+        text = l10n.channelSetupStep(appDisplayName);
       case ChannelStage.offline:
         title = l10n.channelSetupSiteOfflineTitle;
-        text = l10n.channelSetupSiteOffline;
+        text = l10n.channelSetupSiteOffline(appDisplayName);
       case ChannelStage.unavailable:
         title = l10n.channelSetupUnavailableTitle;
         text = l10n.channelSetupUnavailable;
@@ -323,7 +325,7 @@ class _ChannelSetupWelcomeState extends State<ChannelSetupWelcome>
         WelcomeRise(
           animation: _step(.3, .7),
           child: WelcomeHeading(
-            title: l10n.channelSetupTitle,
+            title: l10n.channelSetupTitle(appDisplayName),
             lead: l10n.channelSetupLead,
           ),
         ),
@@ -333,7 +335,7 @@ class _ChannelSetupWelcomeState extends State<ChannelSetupWelcome>
           (
             Codicons.shield,
             l10n.channelSetupPrivateTitle,
-            l10n.channelSetupPrivate,
+            l10n.channelSetupPrivate(appDisplayName),
           ),
         ].indexed)
           WelcomeRise(
@@ -543,7 +545,9 @@ class _Paste extends StatelessWidget {
     final l10n = context.l10n;
     final problem = switch (result) {
       ChannelLinkResult.invalid => l10n.channelSetupLinkInvalid,
-      ChannelLinkResult.otherInstall => l10n.channelSetupLinkOther,
+      ChannelLinkResult.otherInstall => l10n.channelSetupLinkOther(
+        appDisplayName,
+      ),
       ChannelLinkResult.accepted || null => null,
     };
     return Column(

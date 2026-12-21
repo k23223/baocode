@@ -96,13 +96,21 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
+#ifdef RELAY_CLIENT
+            VALUE "CompanyName", "1元中转" "\0"
+            VALUE "FileDescription", "1元中转" "\0"
+            VALUE "InternalName", "mxouai-relay" "\0"
+            VALUE "OriginalFilename", "mxouai-relay.exe" "\0"
+            VALUE "ProductName", "1元中转" "\0"
+#else
             VALUE "CompanyName", "BaoCode" "\0"
             VALUE "FileDescription", "BaoCode" "\0"
-            VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "baocode" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 BaoCode. All rights reserved." "\0"
             VALUE "OriginalFilename", "baocode.exe" "\0"
             VALUE "ProductName", "BaoCode" "\0"
+#endif
+            VALUE "FileVersion", VERSION_AS_STRING "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 BaoCode. All rights reserved." "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

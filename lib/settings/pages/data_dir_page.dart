@@ -238,8 +238,9 @@ class _DataDirectoryPageState extends State<DataDirectoryPage> {
     final l10n = context.l10n;
     final choice = await showIdeDialog(
       context,
-      message: l10n.dataDirRestartTitle,
+      message: l10n.dataDirRestartTitle(appDisplayName),
       detail: l10n.dataDirRestartDetail(
+        appDisplayName,
         _service.current.path,
         _pending ?? l10n.dataDirTheNewFolder,
       ),
@@ -274,7 +275,7 @@ class _DataDirectoryPageState extends State<DataDirectoryPage> {
         : () => _propose(service.defaultPath, toDefault: true);
     return SettingsPage(
       title: l10n.dataDirTitle,
-      description: l10n.dataDirDescription,
+      description: l10n.dataDirDescription(appDisplayName),
       children: [
         SettingsCard(
           children: [
@@ -290,13 +291,13 @@ class _DataDirectoryPageState extends State<DataDirectoryPage> {
                 if (draft != null) ...[
                   Text(
                     draft.contents == DataDirectoryContents.baocodeData
-                        ? l10n.dataDirUseAsIsDetail
-                        : l10n.dataDirCopyDetail,
+                        ? l10n.dataDirUseAsIsDetail(appDisplayName)
+                        : l10n.dataDirCopyDetail(appDisplayName),
                     style: SettingsText.description,
                   ),
                   if (draft.contents == DataDirectoryContents.other)
                     Text(
-                      l10n.dataDirOtherFiles,
+                      l10n.dataDirOtherFiles(appDisplayName),
                       style: SettingsText.description,
                     ),
                 ] else ...[

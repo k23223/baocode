@@ -212,8 +212,8 @@ class WindowsUpdateInstaller implements UpdateInstaller {
     // build folder (or a copy), which Setup would install beside, not over.
     final uninstaller = File(p.join(p.dirname(executable), 'unins000.exe'));
     if (!await uninstaller.exists()) {
-      throw const ManualUpdateRequired(
-        'BaoCode was not installed by its installer',
+      throw ManualUpdateRequired(
+        '${AppPlatform.appName} was not installed by its installer',
       );
     }
     final arguments = windowsInstallerArguments(
@@ -310,11 +310,13 @@ class MacUpdateInstaller implements UpdateInstaller {
   Future<PreparedUpdate> prepare(String file, UpdateRelease release) async {
     final app = appBundle;
     if (p.extension(app) != '.app') {
-      throw const ManualUpdateRequired('BaoCode is not in an app bundle');
+      throw ManualUpdateRequired(
+        '${AppPlatform.appName} is not in an app bundle',
+      );
     }
     if (app.contains('/AppTranslocation/')) {
-      throw const ManualUpdateRequired(
-        'macOS runs BaoCode from a temporary place: move it to Applications',
+      throw ManualUpdateRequired(
+        'macOS runs ${AppPlatform.appName} from a temporary place: move it to Applications',
       );
     }
     if (!await _writable(p.dirname(app))) {
@@ -455,7 +457,7 @@ for _ in \$(seq 1 1200); do
   sleep 0.1
 done
 if kill -0 "\$pid" 2>/dev/null; then
-  echo "BaoCode is still running: not installed"
+  echo "${AppPlatform.appName} is still running: not installed"
   exit 1
 fi
 new="\$target.baocode-new"
@@ -524,8 +526,8 @@ class LinuxUpdateInstaller implements UpdateInstaller {
   @override
   Future<PreparedUpdate> prepare(String file, UpdateRelease release) async {
     if (p.dirname(executable) != linuxInstallDirectory || !await _packaged()) {
-      throw const ManualUpdateRequired(
-        'BaoCode was not installed by its package',
+      throw ManualUpdateRequired(
+        '${AppPlatform.appName} was not installed by its package',
       );
     }
     if (!await File(pkexec).exists()) {

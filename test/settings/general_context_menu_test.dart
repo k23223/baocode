@@ -1,5 +1,7 @@
+import 'package:baocode/platform/app_platform.dart';
 import 'package:baocode/platform/context_menu.dart';
 import 'package:baocode/settings/pages/general_page.dart';
+import 'package:baocode/settings/pages/settings_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -33,6 +35,14 @@ class _Menu implements ContextMenuInstaller {
       () async => calls.add('settings');
 }
 
+String get _menuLabel =>
+    AppPlatform.isMacOS ? 'Finder Context Menu' : 'File Explorer Context Menu';
+
+Finder _inMenu(String text) => find.descendant(
+  of: find.widgetWithText(SettingsRow, _menuLabel),
+  matching: find.text(text),
+);
+
 Future<_Menu> _pump(WidgetTester tester, _Menu menu) async {
   tester.view.physicalSize = const Size(1000, 3200);
   tester.view.devicePixelRatio = 1;
@@ -42,13 +52,19 @@ Future<_Menu> _pump(WidgetTester tester, _Menu menu) async {
     const MaterialApp(home: Scaffold(body: GeneralSettingsPage())),
   );
   await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(
+    find.text(_menuLabel),
+    300,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
   return menu;
 }
 
 Future<void> _tap(WidgetTester tester, String label) async {
-  await tester.ensureVisible(find.text(label));
+  await tester.ensureVisible(_inMenu(label));
   await tester.pumpAndSettle();
-  await tester.tap(find.text(label));
+  await tester.tap(_inMenu(label));
 }
 
 void main() {
@@ -59,19 +75,22 @@ void main() {
       'System Settings\' extensions a button away', (tester) async {
     final menu = await _pump(tester, _Menu());
     expect(find.text('Finder Context Menu'), findsOneWidget);
-    expect(find.text('Off'), findsOneWidget);
+    expect(_inMenu('Off'), findsOneWidget);
 
     await _tap(tester, 'Turn On');
     await tester.pumpAndSettle();
     expect(menu.calls, [
-      (agent: 'Open with BaoCode', ide: 'Open with Fast Ide'),
+      (
+        agent: 'Open with ${AppPlatform.relayBuild ? '1元中转' : 'BaoCode'}',
+        ide: 'Open with Fast Ide',
+      ),
     ]);
-    expect(find.text('On'), findsOneWidget);
+    expect(_inMenu('On'), findsOneWidget);
 
     await _tap(tester, 'Turn Off');
     await tester.pumpAndSettle();
     expect(menu.calls.last, 'uninstall');
-    expect(find.text('Off'), findsOneWidget);
+    expect(_inMenu('Off'), findsOneWidget);
 
     await _tap(tester, 'System Settings…');
     await tester.pump();
@@ -89,7 +108,7 @@ void main() {
       find.text('Could not change the context menu: Access is denied.'),
       findsOneWidget,
     );
-    expect(find.text('Off'), findsOneWidget);
+    expect(_inMenu('Off'), findsOneWidget);
   }, variant: windows);
 
   testWidgets('a build without the Finder extension says so, its buttons '
@@ -101,6 +120,6 @@ void main() {
     );
     await _tap(tester, 'Turn On');
     await tester.pumpAndSettle();
-    expect(find.text('On'), findsNothing);
+    expect(_inMenu('On'), findsNothing);
   }, variant: mac);
 }

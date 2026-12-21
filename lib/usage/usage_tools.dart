@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../kernel/claude_code/claude_environment.dart';
 import '../kernel/claude_code/claude_sdk_tools.dart';
 import '../models/model_providers.dart';
@@ -89,8 +90,8 @@ abstract final class UsageTools {
     }
   }
 
-  static const _reportDescription =
-      "Reports the model calls BaoCode kept for the user's conversations, "
+  static final _reportDescription =
+      "Reports the model calls ${AppPlatform.appName} kept for the user's conversations, "
       "on Claude Code's own models (a Claude plan, with its limits as they "
       'stood after each call) and on custom upstreams: tokens (input, cache read, cache write, '
       'output), cache hit rate, time to first token, duration, output speed '
@@ -121,8 +122,8 @@ abstract final class UsageTools {
     },
   };
 
-  static const _pricesDescription =
-      'Reads or sets the models\' prices BaoCode works out costs with '
+  static final _pricesDescription =
+      'Reads or sets the models\' prices ${AppPlatform.appName} works out costs with '
       '(Settings → Usage → Model prices), each a million tokens: input, '
       'output, cache read and cache write, in a currency; and the rules '
       'upstreams price by beyond that: prices by the prompt\'s length '

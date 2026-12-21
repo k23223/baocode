@@ -4,6 +4,12 @@
 #include <string>
 #include <vector>
 
+#ifdef RELAY_CLIENT
+inline constexpr wchar_t kAppDisplayName[] = L"1元中转";
+#else
+inline constexpr wchar_t kAppDisplayName[] = L"BaoCode";
+#endif
+
 // Creates a console for the process, and redirects stdout and stderr to
 // it for both the runner and the Flutter library.
 void CreateAndAttachConsole();

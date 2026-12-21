@@ -153,7 +153,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage>
     final host = _host;
     return SettingsPage(
       title: l10n.settingsSectionMobile,
-      description: l10n.mobileSettingsDescription,
+      description: l10n.mobileSettingsDescription(appDisplayName),
       children: [
         // The app first: no phone pairs without it.
         SettingsGroup(
@@ -297,8 +297,12 @@ class _MobileSettingsPageState extends State<MobileSettingsPage>
     return SettingsRow(
       label: l10n.mobileRelayMode,
       description: switch (current) {
-        LinkRelayMode.auto => l10n.mobileRelayModeAutoDescription,
-        LinkRelayMode.pinned => l10n.mobileRelayModePinnedDescription,
+        LinkRelayMode.auto => l10n.mobileRelayModeAutoDescription(
+          appDisplayName,
+        ),
+        LinkRelayMode.pinned => l10n.mobileRelayModePinnedDescription(
+          appDisplayName,
+        ),
         LinkRelayMode.direct => l10n.mobileRelayModeDirectDescription,
       },
       trailing: SettingsDropdown(
@@ -613,7 +617,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage>
     return SettingsRow(
       label: l10n.mobilePair,
       description: paired == null
-          ? l10n.mobilePairDescription
+          ? l10n.mobilePairDescription(appDisplayName)
           : l10n.mobilePaired(paired.name),
       trailing: IdeButton(
         label: l10n.mobilePairShow,

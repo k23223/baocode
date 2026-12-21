@@ -1339,7 +1339,9 @@ class _RemoteHostDialogState extends State<RemoteHostDialog> {
                     ),
                     child: SshServerHint(switch (currentCore) {
                       SshCore.auto => l10n.sshServerCoreAutoHint,
-                      SshCore.builtin => l10n.sshServerCoreBuiltinHint,
+                      SshCore.builtin => l10n.sshServerCoreBuiltinHint(
+                        appDisplayName,
+                      ),
                       SshCore.cli => l10n.sshServerCoreCliHint,
                     }, top: 0),
                   ),

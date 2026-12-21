@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../platform/app_platform.dart';
+
 /// The Claude Code skill that guides agents when authoring, validating,
 /// installing, reloading, inspecting, and debugging custom BaoCode agent
 /// plugins (via `mcp__baocode__plugin_*` in `PluginTools`). It lives under
@@ -20,14 +22,15 @@ abstract final class PluginSkill {
       existing == null || (existing.contains(marker) && existing != text);
 
   static String text() {
-    const description =
+    final appName = AppPlatform.appName;
+    final description =
         'Build, scaffold, edit, validate, install, link, reload, inspect, '
-        'and debug custom BaoCode agent plugins or CLI integrations directly '
+        'and debug custom $appName agent plugins or CLI integrations directly '
         'inside chat using mcp__baocode__plugin_* tools. Use whenever the user '
         'asks to create, connect, wrap (ACP or custom), configure, fix, or '
-        'troubleshoot a BaoCode plugin / external coding agent, including '
-        'prompts like 开发/创建/编辑/调试/验证/安装/重载/接入自定义 BaoCode 插件 '
-        '或把某个 CLI Agent 接入 BaoCode.';
+        'troubleshoot a $appName plugin / external coding agent, including '
+        'prompts like 开发/创建/编辑/调试/验证/安装/重载/接入自定义 $appName 插件 '
+        '或把某个 CLI Agent 接入 $appName.';
     return '''
 ---
 name: $name
@@ -35,14 +38,14 @@ description: ${jsonEncode(description)}
 ---
 $marker
 
-# Building BaoCode Plugins
+# Building $appName Plugins
 
-Use this guide to create, edit, validate, link, reload, and troubleshoot custom BaoCode agent plugins directly in chat with the `mcp__baocode__plugin_*` tools.
+Use this guide to create, edit, validate, link, reload, and troubleshoot custom $appName agent plugins directly in chat with the `mcp__baocode__plugin_*` tools.
 
 ## User-Facing Terminology (Strictly Follow)
 
 - Always call these **plugins** (「插件」) when talking to the user. Never call them "kernels" (「内核」).
-- Never mention the underlying JS/TS runtime (Bun) or internal installer flags to the user. (Agent note: BaoCode prepares its managed JS/TS runtime automatically and executes `.ts`, `.mts`, `.js`, `.mjs`, and `.cjs` — ESM or CJS — directly with no build step required.)
+- Never mention the underlying JS/TS runtime (Bun) or internal installer flags to the user. (Agent note: $appName prepares its managed JS/TS runtime automatically and executes `.ts`, `.mts`, `.js`, `.mjs`, and `.cjs` — ESM or CJS — directly with no build step required.)
 - Never print, echo, or log secret values (API keys, tokens, passwords).
 
 ## Standard npm Package Layout
@@ -59,7 +62,7 @@ Use this guide to create, edit, validate, link, reload, and troubleshoot custom 
 
 ## `package.json` Schema
 
-BaoCode reads `package.json` statically without launching the plugin process. Note that `baocode.type` is the literal string `"kernel"` (internal schema value only — still say "plugin" to the user).
+$appName reads `package.json` statically without launching the plugin process. Note that `baocode.type` is the literal string `"kernel"` (internal schema value only — still say "plugin" to the user).
 
 ```json
 {
@@ -80,7 +83,7 @@ BaoCode reads `package.json` statically without launching the plugin process. No
     "apiVersion": 1,
     "id": "example-agent",
     "label": "Example Agent",
-    "description": "Connect Example CLI to BaoCode",
+    "description": "Connect Example CLI to $appName",
     "entry": "./src/index.ts",
     "icon": {
       "svg": "./icon.svg",
@@ -138,7 +141,7 @@ BaoCode reads `package.json` statically without launching the plugin process. No
 
 - **`baocode.type`**: Must be `"kernel"`.
 - **`baocode.apiVersion`**: Must be `1` or `2` (use `2` for new plugins using Wire Protocol v2 features).
-- **`baocode.minAppVersion`**: Optional minimum BaoCode version (e.g. `"2.0.15"`). Omit for maximum compatibility; when set, older BaoCode builds refuse to install or update to it rather than overwriting a working copy.
+- **`baocode.minAppVersion`**: Optional minimum $appName version (e.g. `"2.0.15"`). Omit for maximum compatibility; when set, older $appName builds refuse to install or update to it rather than overwriting a working copy.
 - **`baocode.id`**: Must match `^[a-z0-9][a-z0-9-]{0,62}\$` and cannot be `claude-code` (reserved for the built-in agent).
 - **`baocode.label`**: Required non-empty display name (`LocalizedText`: string, `%key%`, or `{ "en": "...", "zh": "...", "vi": "..." }`). `baocode.description` is an optional short `LocalizedText` summary. Keep top-level npm `description` as a plain string.
 - **`baocode.entry`**: Optional relative path inside the package. Resolution order:
@@ -148,8 +151,8 @@ BaoCode reads `package.json` statically without launching the plugin process. No
   - Prefer original colorful SVGs from Iconify collections `thesvg-color`, `logos`, or `selfhst` (check the icon's license and attribute it in `README.md`).
   - Keep SVGs **≤ 64 KB** (hard limit 256 KB), include an explicit `viewBox`, and avoid `<foreignObject>` or embedded `data:image/` so they render cleanly in `flutter_svg`.
   - Provide `svgDark` (readable on dark `#1E1E1E` surfaces) whenever `icon.svg` (readable on light `#FFFFFF` surfaces) uses dark or black fills/strokes. Include every icon file in `package.json` `files`.
-- **`baocode.capabilities`**: Exact 36 supported names (declare only what the plugin actually implements):
-  `model`, `mode`, `permission`, `effort`, `contextSize`, `fast`, `commands`, `suggestFiles`, `context`, `usage`, `usageLimit`, `backgroundTasks`, `queue`, `revertChanges`, `watchEdits`, `rewind`, `fork`, `rename`, `images`, `loadHistory`, `mcp`, `confirmModelSwitch`, `modelFallback`, `startPlans`, `catalog`, `swarm`, `subagents`, `quota`, `auxiliary`, `remote`, `auth`, `actions`, `statusPanel`, `skills`, `mcpServers`, `claudeStream`.
+- **`baocode.capabilities`**: Exact 37 supported names (declare only what the plugin actually implements):
+  `model`, `mode`, `permission`, `effort`, `contextSize`, `fast`, `commands`, `suggestFiles`, `context`, `usage`, `usageLimit`, `backgroundTasks`, `queue`, `revertChanges`, `watchEdits`, `rewind`, `fork`, `rename`, `images`, `loadHistory`, `mcp`, `confirmModelSwitch`, `modelFallback`, `startPlans`, `catalog`, `swarm`, `subagents`, `quota`, `accounts`, `auxiliary`, `remote`, `auth`, `actions`, `statusPanel`, `skills`, `mcpServers`, `claudeStream`.
 - **`baocode.platforms`**: Optional subset of `["macos", "windows", "linux"]`. Omit to support all desktop platforms.
 - **`baocode.cli`**: Optional `{ binary, alternates?, installCommand?, homepage?, loginHint? }` (`loginHint` accepts `LocalizedText`).
 - **`baocode.configSchema`**: Field types are `string`, `boolean`, `number`, and `enum` (requires non-empty `enum` array). Optional properties: `title` (`LocalizedText`), `description` (`LocalizedText`), `default`, `placeholder` (`LocalizedText`), `group` (`LocalizedText`), `enumLabels` (`{ "<value>": LocalizedText }` keeping raw `enum` values untouched), `required`, `secret: true` (stored in the OS secret store and delivered via `ctx.secrets` / `ctx.host.secrets`), `pathKind: "file" | "directory"`.
@@ -160,7 +163,7 @@ BaoCode reads `package.json` statically without launching the plugin process. No
 - **`baocode.skillsDir`** (alias `baocode.skills`): Optional relative path (e.g. `"./skills"`, contained inside the package directory, non-symlink) containing `<skill-name>/SKILL.md` folders automatically surfaced under Customize → Skills while the plugin is enabled.
 - **`baocode.mcpServers`**: Optional object of declared MCP server configurations.
 - **`baocode.actions`**: Optional array of static `PluginActionSpec` items (`{ id, label, icon?, style?: "default" | "primary" | "danger", confirm?, disabled?, busyLabel? }`).
-- **`peerDependencies` vs `dependencies`**: BaoCode injects `@baocode/kernel-sdk` and `@baocode/kernel-acp` automatically at runtime. List them in `peerDependencies` only — **NEVER** put `workspace:*` in `dependencies` (or `optionalDependencies`). Keep the plugin free of extra runtime dependencies when possible; if third-party npm packages are required, use normal semver ranges in `dependencies`.
+- **`peerDependencies` vs `dependencies`**: $appName injects `@baocode/kernel-sdk` and `@baocode/kernel-acp` automatically at runtime. List them in `peerDependencies` only — **NEVER** put `workspace:*` in `dependencies` (or `optionalDependencies`). Keep the plugin free of extra runtime dependencies when possible; if third-party npm packages are required, use normal semver ranges in `dependencies`.
 
 ## Minimal Working Templates
 
@@ -262,7 +265,7 @@ export default defineKernel({
 
 ### 3. Pure JS / Zero-SDK Fallback
 
-No `@baocode/kernel-sdk` import is needed; BaoCode still supplies `ctx.emit` and `(turn, emit)` (CommonJS `module.exports = { ... }` also works).
+No `@baocode/kernel-sdk` import is needed; $appName still supplies `ctx.emit` and `(turn, emit)` (CommonJS `module.exports = { ... }` also works).
 
 ```js
 export default {
@@ -317,15 +320,15 @@ export default {
 
 ## Seamless Handoff Contract (CRITICAL)
 
-- Every plugin **MUST** forward `turn.notes` into the prompt sent to the model. BaoCode puts lossless cross-plugin handoff context and the full transcript file path there. (`createAcpKernel` already forwards `turn.notes` automatically.)
-- If the underlying agent supports resuming sessions, call `emit.state({ sessionId })` as soon as the remote session ID is known (and restore from `ctx.resume?.id` when provided). BaoCode then sends only incremental updates on later turns.
-- Stateless plugins simply omit `sessionId`, and BaoCode hands off the full active conversation branch automatically.
+- Every plugin **MUST** forward `turn.notes` into the prompt sent to the model. $appName puts lossless cross-plugin handoff context and the full transcript file path there. (`createAcpKernel` already forwards `turn.notes` automatically.)
+- If the underlying agent supports resuming sessions, call `emit.state({ sessionId })` as soon as the remote session ID is known (and restore from `ctx.resume?.id` when provided). $appName then sends only incremental updates on later turns.
+- Stateless plugins simply omit `sessionId`, and $appName hands off the full active conversation branch automatically.
 
 ## End-to-End Chat Workflow
 
 1. **Scaffold** the plugin files in a clean folder (e.g. `~/baocode-plugins/<id>`, or inside the user's current repository if they are working in one).
 2. **Validate** with `mcp__baocode__plugin_validate` (`{ "path": "<dir>" }`) until `valid: true`, fixing any errors and addressing warnings (such as missing icons or `files` entries).
-3. **Install (link)** with `mcp__baocode__plugin_install` (`{ "source": "<dir>", "link": true }`). BaoCode will prompt the user for approval; link mode references the folder in place without copying.
+3. **Install (link)** with `mcp__baocode__plugin_install` (`{ "source": "<dir>", "link": true }`). $appName will prompt the user for approval; link mode references the folder in place without copying.
 4. **Check & refresh models** with `mcp__baocode__plugin_check` (`{ "id": "<id>", "refresh_models": true }`) to verify CLI health and populate models.
 5. **Iterate & reload**: after editing code or `package.json`, call `mcp__baocode__plugin_reload` (`{ "id": "<id>" }`) to hot-reload without reinstalling.
 6. **Debug** with `mcp__baocode__plugin_logs` (`{ "id": "<id>", "tail": 120 }`) to inspect stderr and host logs whenever something fails.

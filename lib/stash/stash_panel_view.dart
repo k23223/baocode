@@ -696,8 +696,8 @@ class _TopBar extends StatelessWidget {
         leading: const BaoCodeLogo(size: 13),
         label: compact ? null : l10n.stashImplementShort,
         tooltip: implement == null
-            ? l10n.stashImplementEmpty
-            : l10n.stashImplement,
+            ? l10n.stashImplementEmpty(appDisplayName)
+            : l10n.stashImplement(appDisplayName),
         faint: implement == null,
         onTap: implement == null
             ? null

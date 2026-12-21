@@ -247,7 +247,7 @@ class McpOAuth {
           request.response.headers.contentType = ContentType.html;
           request.response.write(
             ok
-                ? '<html><body style="font-family:sans-serif"><h3>Signed in to $name.</h3>You can close this window and return to BaoCode.</body></html>'
+                ? '<html><body style="font-family:sans-serif"><h3>Signed in to $name.</h3>You can close this window and return to the app.</body></html>'
                 : '<html><body style="font-family:sans-serif"><h3>Sign-in failed.</h3>${const HtmlEscape().convert(query['error_description'] ?? query['error'] ?? 'Unexpected response')}</body></html>',
           );
           await request.response.close();

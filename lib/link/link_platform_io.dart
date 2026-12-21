@@ -6,6 +6,7 @@ import 'package:bonsoir/bonsoir.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../platform/data_dir.dart';
 import '../platform/event_log.dart';
 import 'link_platform.dart';
@@ -77,7 +78,7 @@ class IoLinkPlatform implements LinkPlatform {
       final broadcast = BonsoirBroadcast(
         printLogs: false,
         service: BonsoirService(
-          name: advert.name.isEmpty ? 'BaoCode' : advert.name,
+          name: advert.name.isEmpty ? AppPlatform.appName : advert.name,
           type: LinkDiscovery.type,
           port: advert.port,
           attributes: advert.attributes,

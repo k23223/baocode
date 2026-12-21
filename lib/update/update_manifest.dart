@@ -8,6 +8,13 @@ import 'version.dart';
 const relayOrigin = 'https://dl.mxouai.com';
 const relayManifestUrl = '$relayOrigin/dl/desktop-manifest.json';
 const relayDownloadPage = '$relayOrigin/zh/';
+
+Uri relayChangelogUrl(String locale, {AppVersion? version}) =>
+    Uri.parse(relayOrigin).replace(
+      path: locale.startsWith('zh') ? '/zh/changelog' : '/changelog',
+      fragment: version == null ? null : 'v${version.marketing}',
+    );
+
 const relayPublicKey = 'PHLj/bbhUJhSBy3FSnJj5n8uMN7ZFmNB8Gg36uiKrd0=';
 const releaseRepository = 'k23223/baocode';
 const releasesUrl = 'https://github.com/$releaseRepository/releases';

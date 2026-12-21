@@ -297,7 +297,11 @@ void Write(const std::wstring& folder, HANDLE process, DWORD process_id,
     return;
   }
 #ifdef FLUTTER_VERSION
+#ifdef RELAY_CLIENT
+  std::fprintf(out, "1元中转 %s\n", FLUTTER_VERSION);
+#else
   std::fprintf(out, "BaoCode %s\n", FLUTTER_VERSION);
+#endif
 #endif
   std::fprintf(out, "Process %lu: %s\n", process_id, reason);
   // In-process dump writing can itself block on the hung process. Keep a

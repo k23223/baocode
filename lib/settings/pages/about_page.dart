@@ -13,6 +13,7 @@ import '../../relay/relay_session.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/codicons.dart';
 import '../../tips/star_prompt.dart' show StarPrompt;
+import '../../update/update_manifest.dart' show relayChangelogUrl;
 import '../../update/version.dart';
 import '../../workspace/editor_launcher.dart' show openExternal;
 import '../../workspace/window_header/about_dialog.dart'
@@ -30,19 +31,24 @@ class AboutSettingsPage extends StatelessWidget {
   final LinkHost? host;
 
   static final website = Uri.parse('https://www.mxouai.com');
-  static final issues = StarPrompt.repository.replace(
-    path: '${StarPrompt.repository.path}/issues',
-  );
+  static const feedbackQQ = '23223856';
+  static Uri get issues => AppPlatform.isRelayClient
+      ? Uri.https('wpa.qq.com', '/msgrd', {
+          'v': '3',
+          'uin': feedbackQQ,
+          'site': 'qq',
+          'menu': 'yes',
+        })
+      : StarPrompt.repository.replace(
+          path: '${StarPrompt.repository.path}/issues',
+        );
 
   void _open(Uri url) => unawaited(openExternal('$url'));
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
-    final changelog = website.replace(
-      path: zh ? '/zh/changelog' : '/changelog',
-    );
+    final changelog = relayChangelogUrl(l10n.localeName);
     final repository = StarPrompt.repository;
     return SettingsPage(
       title: l10n.settingsSectionAbout,
@@ -71,7 +77,7 @@ class AboutSettingsPage extends StatelessWidget {
                     textBaseline: TextBaseline.alphabetic,
                     children: [
                       Text(
-                        AppPlatform.isRelayClient ? '1元中转' : 'BaoCode',
+                        appDisplayName,
                         style: TextStyle(
                           color: AppColors.textPrimary,
                           fontSize: 17,
@@ -103,8 +109,8 @@ class AboutSettingsPage extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     AppPlatform.isRelayClient
-                        ? '尊重并感谢 BaoCode 原作者及社区的劳动成果。本客户端基于 BaoCode 开源项目二次开发，遵循 GPL-3.0。'
-                        : l10n.starPromptDetail,
+                        ? '尊重并感谢 BaoCode 原作者及社区的劳动成果。'
+                        : l10n.starPromptDetail(appDisplayName),
                     style: TextStyle(
                       color: AppColors.textMuted,
                       fontSize: 12,
@@ -139,17 +145,18 @@ class AboutSettingsPage extends StatelessWidget {
                   },
                 ),
               ),
-            SettingsRow(
-              label: 'GitHub',
-              description: l10n.aboutRepository(
-                '${repository.host}${repository.path}',
+            if (!AppPlatform.isRelayClient)
+              SettingsRow(
+                label: 'GitHub',
+                description: l10n.aboutRepository(
+                  '${repository.host}${repository.path}',
+                ),
+                trailing: IdeButton(
+                  label: l10n.starPromptStar,
+                  icon: Codicons.star,
+                  onPressed: () => _open(repository),
+                ),
               ),
-              trailing: IdeButton(
-                label: l10n.starPromptStar,
-                icon: Codicons.star,
-                onPressed: () => _open(repository),
-              ),
-            ),
             SettingsRow(
               label: l10n.aboutWebsite,
               description: website.host,
@@ -170,7 +177,9 @@ class AboutSettingsPage extends StatelessWidget {
             ),
             SettingsRow(
               label: l10n.aboutFeedback,
-              description: l10n.aboutFeedbackDetail,
+              description: AppPlatform.isRelayClient
+                  ? 'QQ：$feedbackQQ'
+                  : l10n.aboutFeedbackDetail,
               trailing: IdeButton(
                 label: l10n.aboutOpen,
                 secondary: true,

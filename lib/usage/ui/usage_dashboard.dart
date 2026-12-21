@@ -669,7 +669,7 @@ class _UsageSettingsPageState extends State<UsageSettingsPage> {
             if (ledger.enabled)
               SettingsSwitchRow(
                 label: l10n.ustatRecord,
-                description: l10n.ustatRecordDescription,
+                description: l10n.ustatRecordDescription(appDisplayName),
                 value: true,
                 onChanged: (on) => unawaited(
                   ledger.save(UsageLedger.enabledKey, on ? null : false),

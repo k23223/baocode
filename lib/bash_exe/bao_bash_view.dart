@@ -25,7 +25,7 @@ final _repository = Uri.parse('https://github.com/baocode-dev/bash-exe');
 /// [shell]'s name in the list.
 String windowsShellName(BuildContext context, WindowsShell shell) =>
     switch (shell) {
-      WindowsShell.baoBash => context.l10n.baoBashRecommended,
+      WindowsShell.baoBash => context.l10n.baoBashRecommended(appDisplayName),
       WindowsShell.gitBash => 'Git Bash',
       WindowsShell.cmd => 'cmd',
       WindowsShell.powershell => 'PowerShell',
@@ -120,7 +120,7 @@ class _CommandLineSettingsState extends State<CommandLineSettings> {
     final progress = bash.progress;
     final error = bash.error;
     return SettingsRow(
-      label: 'BaoCode Bash',
+      label: '$appDisplayName Bash',
       description: l10n.baoBashDescription,
       below: [
         Text(switch ((installed, progress)) {
@@ -245,7 +245,7 @@ class BaoBashHint extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      l10n.baoBashNoticeTitle,
+                      l10n.baoBashNoticeTitle(appDisplayName),
                       style: TextStyle(
                         color: AppColors.textPrimary,
                         fontSize: 12.5,

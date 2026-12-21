@@ -271,7 +271,7 @@ class ClaudeLaunch {
   );
 
   Map<String, String>? get _attribution => switch (attribution) {
-    CommitAttribution.baocode => const {
+    CommitAttribution.baocode => {
       'commit': CommitAttribution.baoCodeCommit,
       'pr': CommitAttribution.baoCodePullRequest,
     },

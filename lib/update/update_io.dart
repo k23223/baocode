@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import 'update_manifest.dart';
 import 'update_service.dart';
 import 'update_signature.dart';
@@ -131,7 +132,7 @@ class IoUpdateBackend implements UpdateBackend {
       signature: asset.signature,
       publicKey: publicKey,
     );
-    if (!signed) return 'The download is not signed by BaoCode';
+    if (!signed) return 'The download is not signed by ${AppPlatform.appName}';
     return null;
   }
 

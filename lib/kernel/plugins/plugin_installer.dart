@@ -15,6 +15,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
+import '../../platform/app_platform.dart';
 import '../../network/network_proxy_io.dart';
 import '../../platform/data_dir.dart' show expandDataDirectory;
 import '../../update/update_signature.dart' show updatePublicKey;
@@ -251,7 +252,7 @@ class PluginInstaller {
     }
     if (!entry.isCompatibleWithApp(_appVersion)) {
       throw PluginInstallException(
-        'Plugin "${entry.id}" requires BaoCode ${entry.minAppVersion} or '
+        'Plugin "${entry.id}" requires ${AppPlatform.appName} ${entry.minAppVersion} or '
         'newer (current: ${_appVersion.marketing}).',
       );
     }
@@ -396,7 +397,7 @@ class PluginInstaller {
   void _assertAppCompatible(KernelPluginManifest manifest) {
     if (!manifest.isCompatibleWithApp(_appVersion)) {
       throw PluginInstallException(
-        'Plugin "${manifest.id}" requires BaoCode ${manifest.minAppVersion} or '
+        'Plugin "${manifest.id}" requires ${AppPlatform.appName} ${manifest.minAppVersion} or '
         'newer (current: ${_appVersion.marketing}).',
       );
     }

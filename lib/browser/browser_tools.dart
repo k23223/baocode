@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../chat/chat_models.dart' show ToolKind;
 import '../chat/widgets/content_image.dart' show imagePixelSize;
 import '../ide/file_service.dart' show IdeFileExistsException;
@@ -452,9 +453,9 @@ Do not use the browser tools to scrape or bulk-collect data from government, hea
       name: 'browser_tabs',
       description:
           "Lists the tabs of all connected browsers and profiles shared with "
-          'you (the "BaoCode" tab group), grouped by browser connection and '
+          'you (the "${AppPlatform.appName}" tab group), grouped by browser connection and '
           'marking the default one: their ids, titles and URLs. You can only '
-          'use these; the user shares more with the BaoCode button of the '
+          'use these; the user shares more with the ${AppPlatform.appName} button of the '
           'browser toolbar, or you can open new ones in any connected browser '
           'or profile with browser_open.',
       inputSchema: {'type': 'object', 'properties': <String, Object?>{}},
@@ -467,7 +468,7 @@ Do not use the browser tools to scrape or bulk-collect data from government, hea
           final (browser, tabs) = listed.single;
           final label = bridge.labelOf(browser);
           if (tabs == null || tabs.isEmpty) {
-            return 'No tab is shared with BaoCode in $label (default). '
+            return 'No tab is shared with ${AppPlatform.appName} in $label (default). '
                 'Open one with browser_open.';
           }
           return [
@@ -489,7 +490,7 @@ Do not use the browser tools to scrape or bulk-collect data from government, hea
                 for (final tab in tabs) _describeTab(tab),
             ].join('\n'),
           if (!anyTabs)
-            'No tab is shared with BaoCode. Open one with browser_open '
+            'No tab is shared with ${AppPlatform.appName}. Open one with browser_open '
                 '(pass browser to choose which).',
         ].join('\n\n');
       },
@@ -499,7 +500,7 @@ Do not use the browser tools to scrape or bulk-collect data from government, hea
       description:
           "Opens a URL in a new tab of the user's browser (the default "
           'connected browser, or a specific connected browser/profile matched '
-          'by `browser`), in the BaoCode tab group, and waits for it to load. '
+          'by `browser`), in the ${AppPlatform.appName} tab group, and waits for it to load. '
           'Returns the tab id and what is on screen: the elements to act on '
           '(refs) and the words. Close the tabs you open (browser_close) once '
           'done with them, unless the user is to look at what is in them.',
@@ -631,21 +632,21 @@ Do not use the browser tools to scrape or bulk-collect data from government, hea
     if (browser != null) return browser;
     if (bridge.otherApp) {
       throw StateError(
-        'Another BaoCode is connected to the browser: quit it first.',
+        'Another ${AppPlatform.appName} is connected to the browser: quit it first.',
       );
     }
     if (bridge.mismatched case [final browser, ...]) {
       throw StateError(
         browser.protocol < BrowserBridge.protocol
-            ? "BaoCode's extension in ${browser.displayName} is too old for "
-                  'this BaoCode: the user needs to update it (Settings → '
+            ? "${AppPlatform.appName}'s extension in ${browser.displayName} is too old for "
+                  'this ${AppPlatform.appName}: the user needs to update it (Settings → '
                   'Browser says how).'
-            : "BaoCode's extension in ${browser.displayName} is newer than "
-                  'this BaoCode: the user needs to update BaoCode.',
+            : "${AppPlatform.appName}'s extension in ${browser.displayName} is newer than "
+                  'this ${AppPlatform.appName}: the user needs to update ${AppPlatform.appName}.',
       );
     }
     throw StateError(
-      "No browser is connected: the user needs BaoCode's extension in "
+      "No browser is connected: the user needs ${AppPlatform.appName}'s extension in "
       'Chrome (or Edge, Brave, Arc), with the browser running.',
     );
   }
@@ -964,7 +965,7 @@ Do not use the browser tools to scrape or bulk-collect data from government, hea
     }
     final uri = url == null ? null : Uri.tryParse(url);
     if (uri != null && uri.isScheme('file') && browser.fileAccess == false) {
-      throw const BrowserError(BrowserConnection.fileAccessHelp);
+      throw BrowserError(BrowserConnection.fileAccessHelp);
     }
     if (host == null || RemoteLocation.isWsl(host) || uri == null) return url;
     try {

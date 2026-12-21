@@ -1,3 +1,5 @@
+import '../platform/app_platform.dart';
+
 /// What the agent suggests the user send next, written by itself at the
 /// end of its reply, each as `[$buttonTag:…]` (or legacy `<$tag>…</$tag>`):
 /// no request of its own. Shown over the composer, apart from what it said
@@ -22,9 +24,9 @@ abstract final class ReplySuggestions {
   /// Uses plain `[next-button:…]` tokens on a clean final line rather than
   /// XML tags, which many models turned into tool calls or varied markup
   /// (#1276).
-  static const on =
+  static String get on =>
       '<system-reminder>Reply suggestions are on: the user turned them on '
-      'in BaoCode. When you finish your turn and hand back to them, end your '
+      'in ${AppPlatform.appName}. When you finish your turn and hand back to them, end your '
       'last message with two to four things they might send you next: in '
       'their voice and their language, short (about 20 Chinese characters, '
       'or 10 words, at most), different ways on (go ahead, change course, '
@@ -63,9 +65,9 @@ abstract final class ReplySuggestions {
       '[$buttonTag:…] [$buttonTag:…].</system-reminder>';
 
   /// Once, when they turn them off.
-  static const off =
+  static String get off =>
       '<system-reminder>Reply suggestions are off: the user turned them off '
-      'in BaoCode. Write no more [$buttonTag:…].</system-reminder>';
+      'in ${AppPlatform.appName}. Write no more [$buttonTag:…].</system-reminder>';
 
   /// What to tell the agent with a message, suggestions [wanted] or not:
   /// [told], what it was last told this run (none yet); [suggested],
@@ -76,9 +78,9 @@ abstract final class ReplySuggestions {
     required bool suggested,
   }) => switch ((wanted, told)) {
     (true, true) => const [stillOn],
-    (true, _) => const [on],
-    (false, true) => const [off],
-    (false, null) when suggested => const [off],
+    (true, _) => [on],
+    (false, true) => [off],
+    (false, null) when suggested => [off],
     _ => const [],
   };
 

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../platform/app_platform.dart';
+
 /// The Claude Code skill that tells agents of the usage BaoCode keeps and
 /// the models' prices (UsageTools). It is the user's as any skill is
 /// (`<config>/skills/baocode-usage/`), to read, change or delete; BaoCode
@@ -19,8 +21,9 @@ abstract final class UsageSkill {
       existing == null || (existing.contains(marker) && existing != text);
 
   static String text() {
-    const description =
-        "BaoCode's record of the model calls in the user's conversations "
+    final appName = AppPlatform.appName;
+    final description =
+        "$appName's record of the model calls in the user's conversations "
         'and the models\' prices. Use it when the user asks how much a '
         'conversation (this one or another) used or cost: its context, '
         'cache hits, time to first token, speed, tokens by model or agent; '
@@ -32,9 +35,9 @@ description: ${jsonEncode(description)}
 ---
 $marker
 
-# Usage and prices in BaoCode
+# Usage and prices in $appName
 
-BaoCode keeps every call to a model in the user's conversations: to Claude Code's own models (a Claude plan or Anthropic's API, with the plan's limits as they stood after each call) and to custom upstreams. It works out what they cost from the prices in Settings → Usage → Model prices; Claude Code's own models are at Anthropic's API prices unless set (for a plan, what its use would have cost on the API).
+$appName keeps every call to a model in the user's conversations: to Claude Code's own models (a Claude plan or Anthropic's API, with the plan's limits as they stood after each call) and to custom upstreams. It works out what they cost from the prices in Settings → Usage → Model prices; Claude Code's own models are at Anthropic's API prices unless set (for a plan, what its use would have cost on the API).
 
 ## Looking at usage
 

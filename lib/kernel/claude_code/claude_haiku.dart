@@ -95,7 +95,7 @@ Future<String> askClaudeHaiku(
         hasAttachments: images.isNotEmpty || tools != null,
       );
       if (fallback != null) return fallback;
-      throw const ClaudeHaikuException(ClaudeCore.noModel);
+      throw ClaudeHaikuException(ClaudeCore.noModel);
     }
     exact = false;
   }

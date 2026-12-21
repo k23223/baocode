@@ -403,6 +403,7 @@ class FeatureTipsController extends ChangeNotifier {
     presenter.notifications.notify(
       IdeSeverity.info,
       l10n.tipsUpdated(
+        appDisplayName,
         _version.marketing,
         shown.map((tip) => tip.title(l10n)).join(l10n.tipsListSeparator),
       ),

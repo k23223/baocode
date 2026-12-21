@@ -60,7 +60,7 @@ class _CodexImportDialogState extends State<_CodexImportDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            l10n.modelsAccountsImportConfirmDetail,
+            l10n.modelsAccountsImportConfirmDetail(appDisplayName),
             style: SettingsText.description,
           ),
           const SizedBox(height: 12),

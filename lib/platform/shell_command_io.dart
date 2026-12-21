@@ -340,7 +340,7 @@ class WindowsShellCommand implements ShellCommandInstaller {
     'start "" "${executable.replaceAll('%', '%%')}" ${CodeArgs.windowsRequestFlag} "%CD%\\." %*',
     'exit /b 0',
     ':query',
-    'echo ${ShellCommand.name}: %~1 is not supported: BaoCode\'s ${ShellCommand.name} command only opens files and folders. 1>&2',
+    'echo ${ShellCommand.name}: %~1 is not supported: ${AppPlatform.appName}\'s ${ShellCommand.name} command only opens files and folders. 1>&2',
     'exit /b 1',
     '',
   ].join('\r\n');

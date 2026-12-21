@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../platform/data_dir.dart';
 import 'secret_store.dart';
 import 'windows_dpapi.dart';
@@ -289,7 +290,7 @@ class SecretServiceStore implements SecretStore {
     if (!await _hasTool) return fallback.write(id, value);
     final result = await _command('secret-tool', [
       'store',
-      '--label=BaoCode: $id',
+      '--label=${AppPlatform.appName}: $id',
       ..._attributes(id),
     ], input: value);
     if (result.exitCode != 0) throw _failed('kept', result);

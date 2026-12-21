@@ -104,7 +104,7 @@ class _SettingsTransferGroupState extends State<SettingsTransferGroup> {
     final path = await _pickOpen();
     if (path == null) return null;
     final file = SettingsTransfer.parse(await File(path).readAsString());
-    if (file == null) throw l10n.settingsTransferNotAFile;
+    if (file == null) throw l10n.settingsTransferNotAFile(appDisplayName);
     if (!mounted) return null;
     final chosen = await showIdeDialog(
       context,
@@ -119,7 +119,7 @@ class _SettingsTransferGroupState extends State<SettingsTransferGroup> {
       keybindings: _files.keybindings,
       providers: _providers,
     );
-    return l10n.settingsTransferImported;
+    return l10n.settingsTransferImported(appDisplayName);
   });
 
   @override

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:bao_sampler/bao_sampler.dart';
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../platform/event_log.dart';
 import '../update/version.dart';
 
@@ -70,6 +71,6 @@ void installCrashHandler(String logsFolder) {
   CrashHandler.install(
     events: p.join(logsFolder, 'events.log'),
     reports: hangs.path,
-    header: 'BaoCode $appVersionString',
+    header: '${AppPlatform.appName} $appVersionString',
   );
 }

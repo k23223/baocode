@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:crypto/crypto.dart' show sha1;
 import 'package:flutter/foundation.dart';
 
+import '../platform/app_platform.dart';
 import 'forge_address.dart';
 import 'forge_ref.dart';
 
@@ -679,7 +680,7 @@ class GitHubApi extends ForgeApi {
         'PUT',
         '/repos/${repo.path}/contents/$path',
         json: {
-          'message': 'Add a picture from BaoCode Stash',
+          'message': 'Add a picture from ${AppPlatform.appName} Stash',
           'content': base64Encode(bytes),
           'branch': assetsBranch,
         },
@@ -715,7 +716,7 @@ class GitHubApi extends ForgeApi {
               'mode': '100644',
               'type': 'blob',
               'content':
-                  'Pictures of the issues opened from BaoCode\'s '
+                  'Pictures of the issues opened from ${AppPlatform.appName}\'s '
                   'Stash (https://baocode.dev).\n',
             },
           ],
@@ -725,7 +726,7 @@ class GitHubApi extends ForgeApi {
         'POST',
         '$at/git/commits',
         json: {
-          'message': 'BaoCode Stash pictures',
+          'message': '${AppPlatform.appName} Stash pictures',
           'tree': tree['sha'],
           'parents': const <String>[],
         },
@@ -1323,7 +1324,7 @@ class GiteeApi extends ForgeApi {
         'POST',
         '/repos/${repo.path}/contents/$path',
         form: {
-          'message': 'Add a picture from BaoCode Stash',
+          'message': 'Add a picture from ${AppPlatform.appName} Stash',
           'content': base64Encode(bytes),
           'branch': branch,
         },

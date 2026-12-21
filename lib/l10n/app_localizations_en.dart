@@ -49,8 +49,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get languageSettingsDisplayLanguage => 'Display Language';
 
   @override
-  String get languageSettingsDescription =>
-      'The language of BaoCode\'s menus, views and messages. Changes apply at once.';
+  String languageSettingsDescription(Object appName) {
+    return 'The language of $appName\'s menus, views and messages. Changes apply at once.';
+  }
 
   @override
   String languageSettingsFollowSystemCurrent(String language) {
@@ -1465,7 +1466,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuContextPanel => 'Context Panel';
 
   @override
-  String get menuAboutBaoCode => 'About BaoCode';
+  String menuAboutBaoCode(Object appName) {
+    return 'About $appName';
+  }
 
   @override
   String get windowShowSidebar => 'Show sidebar';
@@ -1504,14 +1507,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sidePanelTerminal => 'Terminal';
 
   @override
-  String get browserOtherApp => 'Another BaoCode is connected to the browser.';
+  String browserOtherApp(Object appName) {
+    return 'Another $appName is connected to the browser.';
+  }
 
   @override
   String get browserWatchTitle => 'Watching you in the browser';
 
   @override
-  String get browserWatchHint =>
-      'Do it in the BaoCode tab of your browser. When you\'re done, click Done here or the BaoCode button in the browser\'s toolbar.';
+  String browserWatchHint(Object appName) {
+    return 'Do it in the $appName tab of your browser. When you\'re done, click Done here or the $appName button in the browser\'s toolbar.';
+  }
 
   @override
   String browserWatchSteps(int count) {
@@ -3961,8 +3967,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get generalSettingsClaudeCore => 'Core';
 
   @override
-  String get generalSettingsClaudeCoreDescription =>
-      'Claude Code CLI: Anthropic\'s own program, with this machine\'s sign-in and setup; pick it to use a Claude subscription. Built-in: comes with BaoCode, and uses only the models added in Settings → Models. By default, the CLI where this machine has Claude Code, else the built-in core; the CLI, picked where there is none, is downloaded for you. Changes apply to new sessions.';
+  String generalSettingsClaudeCoreDescription(Object appName) {
+    return 'Claude Code CLI: Anthropic\'s own program, with this machine\'s sign-in and setup; pick it to use a Claude subscription. Built-in: comes with $appName, and uses only the models added in Settings → Models. By default, the CLI where this machine has Claude Code, else the built-in core; the CLI, picked where there is none, is downloaded for you. Changes apply to new sessions.';
+  }
 
   @override
   String get generalSettingsClaudeCoreBuiltin => 'Built-in';
@@ -4097,7 +4104,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Closing the window hides it there and the agents keep running; its menu shows the agents waiting on you, and quits the app.';
 
   @override
-  String get trayShow => 'Show BaoCode';
+  String trayShow(Object appName) {
+    return 'Show $appName';
+  }
 
   @override
   String get trayWaiting => 'Waiting for You';
@@ -4113,7 +4122,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get trayQuit => 'Quit BaoCode';
+  String trayQuit(Object appName) {
+    return 'Quit $appName';
+  }
 
   @override
   String get attentionNeedsInput => 'Needs your input';
@@ -5818,14 +5829,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String kbUnknownContextKeys(int count, String keys) {
+  String kbUnknownContextKeys(String appName, int count, String keys) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
       other:
-          'BaoCode does not know the context keys $keys: this keybinding never applies.',
+          '$appName does not know the context keys $keys: this keybinding never applies.',
       one:
-          'BaoCode does not know the context key $keys: this keybinding never applies.',
+          '$appName does not know the context key $keys: this keybinding never applies.',
     );
     return '$_temp0';
   }
@@ -5901,16 +5912,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get kbNoneFound => 'No keybindings found';
 
   @override
-  String kbCannotReadKey(String key) {
-    return 'BaoCode cannot read the key “$key”: this keybinding never applies.';
+  String kbCannotReadKey(String appName, String key) {
+    return '$appName cannot read the key “$key”: this keybinding never applies.';
   }
 
   @override
   String get kbNotSupported => 'Not supported';
 
   @override
-  String get kbNotSupportedHover =>
-      'BaoCode does not have this command: the keybinding is kept, but does nothing.';
+  String kbNotSupportedHover(Object appName) {
+    return '$appName does not have this command: the keybinding is kept, but does nothing.';
+  }
 
   @override
   String get kbPressKeys =>
@@ -5974,26 +5986,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dataDirChecking => 'Checking the folder…';
 
   @override
-  String get dataDirAlreadyHolds => 'The folder already holds BaoCode data';
+  String dataDirAlreadyHolds(Object appName) {
+    return 'The folder already holds $appName data';
+  }
 
   @override
-  String get dataDirMoveBack =>
-      'Move BaoCode\'s data back to the default folder?';
+  String dataDirMoveBack(Object appName) {
+    return 'Move $appName\'s data back to the default folder?';
+  }
 
   @override
-  String get dataDirMoveHere => 'Move BaoCode\'s data to this folder?';
+  String dataDirMoveHere(Object appName) {
+    return 'Move $appName\'s data to this folder?';
+  }
 
   @override
-  String get dataDirUseAsIsDetail =>
-      'After a restart BaoCode uses the data there as it is; nothing is copied, and the current folder keeps yours.';
+  String dataDirUseAsIsDetail(Object appName) {
+    return 'After a restart $appName uses the data there as it is; nothing is copied, and the current folder keeps yours.';
+  }
 
   @override
-  String get dataDirCopyDetail =>
-      'BaoCode copies its settings, keybindings, language servers and state there, and uses that folder after a restart.';
+  String dataDirCopyDetail(Object appName) {
+    return '$appName copies its settings, keybindings, language servers and state there, and uses that folder after a restart.';
+  }
 
   @override
-  String get dataDirOtherFiles =>
-      'The folder holds other files: they stay, beside BaoCode\'s own.';
+  String dataDirOtherFiles(Object appName) {
+    return 'The folder holds other files: they stay, beside $appName\'s own.';
+  }
 
   @override
   String get dataDirUseItsData => 'Use Its Data';
@@ -6020,19 +6040,22 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get dataDirRestartTitle =>
-      'Restart BaoCode to use the new data folder';
+  String dataDirRestartTitle(Object appName) {
+    return 'Restart $appName to use the new data folder';
+  }
 
   @override
-  String dataDirRestartDetail(String current, String next) {
-    return 'BaoCode keeps using $current until it restarts. The next start uses $next, and offers to remove what is left in the old one.';
+  String dataDirRestartDetail(String appName, String current, String next) {
+    return '$appName keeps using $current until it restarts. The next start uses $next, and offers to remove what is left in the old one.';
   }
 
   @override
   String get dataDirTheNewFolder => 'the new folder';
 
   @override
-  String get quitConfirmMessage => 'Quit BaoCode?';
+  String quitConfirmMessage(Object appName) {
+    return 'Quit $appName?';
+  }
 
   @override
   String get quitConfirmDetail =>
@@ -6069,8 +6092,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dataDirTitle => 'Data Folder';
 
   @override
-  String get dataDirDescription =>
-      'Where BaoCode keeps your settings, keybindings, language servers and its own state. Other programs keep files there too (the web view\'s caches); BaoCode never moves or removes those.';
+  String dataDirDescription(Object appName) {
+    return 'Where $appName keeps your settings, keybindings, language servers and its own state. Other programs keep files there too (the web view\'s caches); $appName never moves or removes those.';
+  }
 
   @override
   String get dataDirCurrentFolder => 'Current folder';
@@ -6100,14 +6124,19 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get dataDirSettingUnreadable =>
-      'BaoCode\'s data folder setting cannot be read';
+  String dataDirSettingUnreadable(Object appName) {
+    return '$appName\'s data folder setting cannot be read';
+  }
 
   @override
-  String get dataDirCannotWrite => 'BaoCode cannot write to its data folder';
+  String dataDirCannotWrite(Object appName) {
+    return '$appName cannot write to its data folder';
+  }
 
   @override
-  String get dataDirUnavailable => 'BaoCode\'s data folder is not available';
+  String dataDirUnavailable(Object appName) {
+    return '$appName\'s data folder is not available';
+  }
 
   @override
   String dataDirWhereEnv(String variable) {
@@ -6115,8 +6144,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String dataDirWhereFixPointer(String file) {
-    return 'Fix or delete $file and try again; BaoCode changes it only if you choose another folder.';
+  String dataDirWhereFixPointer(String appName, String file) {
+    return 'Fix or delete $file and try again; $appName changes it only if you choose another folder.';
   }
 
   @override
@@ -6139,12 +6168,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dataDirChooseAnother => 'Choose Another Folder…';
 
   @override
-  String get dataDirRemoveOldTitle =>
-      'Remove the data BaoCode left in its previous folder?';
+  String dataDirRemoveOldTitle(Object appName) {
+    return 'Remove the data $appName left in its previous folder?';
+  }
 
   @override
-  String dataDirRemoveOldDetail(String current, String items) {
-    return 'BaoCode now keeps its data in $current. Only its own items are removed from the previous folder ($items); the folder and everything else in it stay.';
+  String dataDirRemoveOldDetail(String appName, String current, String items) {
+    return '$appName now keeps its data in $current. Only its own items are removed from the previous folder ($items); the folder and everything else in it stay.';
   }
 
   @override
@@ -6158,8 +6188,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Some of the old data could not be removed';
 
   @override
-  String dataDirRemoveOldInUseDetail(String items) {
-    return 'Files in $items are in use, perhaps by another program. Everything else was removed; BaoCode offers to remove the rest the next time it starts.';
+  String dataDirRemoveOldInUseDetail(String appName, String items) {
+    return 'Files in $items are in use, perhaps by another program. Everything else was removed; $appName offers to remove the rest the next time it starts.';
   }
 
   @override
@@ -6384,8 +6414,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String shellCommandOccupied(String path, String name) {
-    return '$path already runs another app\'s \'$name\' command. Replace it with BaoCode\'s?';
+  String shellCommandOccupied(String appName, String path, String name) {
+    return '$path already runs another app\'s \'$name\' command. Replace it with $appName\'s?';
   }
 
   @override
@@ -6405,8 +6435,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get generalSettingsMainWindow => 'Open at Launch';
 
   @override
-  String get generalSettingsMainWindowDescription =>
-      'What BaoCode opens to: the agents, or the IDE windows (as Restore Windows says), never both. By default, wherever it was left when it last quit.';
+  String generalSettingsMainWindowDescription(Object appName) {
+    return 'What $appName opens to: the agents, or the IDE windows (as Restore Windows says), never both. By default, wherever it was left when it last quit.';
+  }
 
   @override
   String generalSettingsMainWindowLabel(String name) {
@@ -6514,8 +6545,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String claudePathInUseDownloaded(String version) {
-    return 'In use: Claude Code $version, downloaded by BaoCode';
+  String claudePathInUseDownloaded(String appName, String version) {
+    return 'In use: Claude Code $version, downloaded by $appName';
   }
 
   @override
@@ -6669,8 +6700,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get generalSettingsShellCommand => 'Shell Command';
 
   @override
-  String generalSettingsShellCommandDescription(String location) {
-    return 'Open files and folders in BaoCode from a terminal: \'code <path>\'. Installed at $location.';
+  String generalSettingsShellCommandDescription(
+    String appName,
+    String location,
+  ) {
+    return 'Open files and folders in $appName from a terminal: \'code <path>\'. Installed at $location.';
   }
 
   @override
@@ -6989,8 +7023,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelsFeaturedWhy => 'Why am I seeing this?';
 
   @override
-  String get modelsFeaturedNote =>
-      'These sites are officially listed by BaoCode';
+  String modelsFeaturedNote(Object appName) {
+    return 'These sites are officially listed by $appName';
+  }
 
   @override
   String get modelsFeaturedNoteHow =>
@@ -7056,8 +7091,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelsImportInvalid => 'This import link can\'t be used';
 
   @override
-  String get modelsImportInvalidDetail =>
-      'It needs a base URL (http or https) and a protocol BaoCode knows. Ask the site for a new link, or add the upstream by hand in Settings → Models.';
+  String modelsImportInvalidDetail(Object appName) {
+    return 'It needs a base URL (http or https) and a protocol $appName knows. Ask the site for a new link, or add the upstream by hand in Settings → Models.';
+  }
 
   @override
   String get modelsAddProvider => 'Add Upstream';
@@ -7114,8 +7150,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Sign in with ChatGPT to use Codex models on your plan\'s quota. With several accounts, requests are spread across them by the load balancing below, and one out of quota gives way to the next.';
 
   @override
-  String get modelsAccountsDescriptionAntigravity =>
-      'Sign in with Google to use Antigravity\'s models (Gemini, Claude) on your plan\'s quota, always on BaoCode\'s own core. Each group of models has a quota of its own: an account out of one gives way to the next for those models alone. Google may suspend an account it sees used outside Antigravity: use one you can afford to lose.';
+  String modelsAccountsDescriptionAntigravity(Object appName) {
+    return 'Sign in with Google to use Antigravity\'s models (Gemini, Claude) on your plan\'s quota, always on $appName\'s own core. Each group of models has a quota of its own: an account out of one gives way to the next for those models alone. Google may suspend an account it sees used outside Antigravity: use one you can afford to lose.';
+  }
 
   @override
   String get modelsAccountsNone => 'No account yet';
@@ -7163,8 +7200,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelsAccountsImportConfirm => 'Import these ChatGPT credentials?';
 
   @override
-  String get modelsAccountsImportConfirmDetail =>
-      'BaoCode will keep the credentials securely without changing the original file or actively refreshing tokens during import. Renewing them later may rotate the refresh token and require the original tool to sign in again. Only import credentials you are authorized to use.';
+  String modelsAccountsImportConfirmDetail(Object appName) {
+    return '$appName will keep the credentials securely without changing the original file or actively refreshing tokens during import. Renewing them later may rotate the refresh token and require the original tool to sign in again. Only import credentials you are authorized to use.';
+  }
 
   @override
   String get modelsAccountsImportFailed =>
@@ -7562,8 +7600,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelsRoles => 'Roles';
 
   @override
-  String get modelsRolesDescription =>
-      'Which model Claude Code uses for each part of its work. Unset, the model picked stands in. All but the main model may be another upstream\'s: BaoCode\'s local proxy sends their requests there.';
+  String modelsRolesDescription(Object appName) {
+    return 'Which model Claude Code uses for each part of its work. Unset, the model picked stands in. All but the main model may be another upstream\'s: $appName\'s local proxy sends their requests there.';
+  }
 
   @override
   String get modelsRoleUnset => 'Unset';
@@ -7878,8 +7917,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updatesSettingsTitle => 'Updates';
 
   @override
-  String get updatesSettingsDescription =>
-      'BaoCode looks for new versions on GitHub Releases.';
+  String updatesSettingsDescription(Object appName, Object updateSite) {
+    return '$appName looks for new versions on $updateSite.';
+  }
 
   @override
   String get updateCurrentVersion => 'Current Version';
@@ -7899,31 +7939,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateChecking => 'Checking for updates…';
 
   @override
-  String get updateUpToDate => 'BaoCode is up to date.';
-
-  @override
-  String updateAvailable(String version) {
-    return 'BaoCode $version is available.';
+  String updateUpToDate(Object appName) {
+    return '$appName is up to date.';
   }
 
   @override
-  String updateReady(String version) {
-    return 'BaoCode $version has been downloaded. Restart to update.';
+  String updateAvailable(String appName, String version) {
+    return '$appName $version is available.';
   }
 
   @override
-  String updateDownloading(String version) {
-    return 'Downloading BaoCode $version…';
+  String updateReady(String appName, String version) {
+    return '$appName $version has been downloaded. Restart to update.';
   }
 
   @override
-  String updateDownloadingProgress(String version, int percent) {
-    return 'Downloading BaoCode $version… $percent%';
+  String updateDownloading(String appName, String version) {
+    return 'Downloading $appName $version…';
   }
 
   @override
-  String updateMandatory(String version) {
-    return 'This version of BaoCode is no longer supported. Update to $version to keep using it.';
+  String updateDownloadingProgress(
+    String appName,
+    String version,
+    int percent,
+  ) {
+    return 'Downloading $appName $version… $percent%';
+  }
+
+  @override
+  String updateMandatory(String appName, String version) {
+    return 'This version of $appName is no longer supported. Update to $version to keep using it.';
   }
 
   @override
@@ -7940,8 +7986,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'You skipped this version: it is not offered again, but can still be installed here.';
 
   @override
-  String updateFailed(String error) {
-    return 'Couldn\'t update BaoCode: $error';
+  String updateFailed(String appName, String error) {
+    return 'Couldn\'t update $appName: $error';
   }
 
   @override
@@ -7954,20 +8000,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'Updates are turned off (update.mode is \"none\").';
 
   @override
-  String get updateUnsupported =>
-      'This build of BaoCode doesn\'t update itself.';
+  String updateUnsupported(Object appName) {
+    return 'This build of $appName doesn\'t update itself.';
+  }
 
   @override
-  String updateManual(String reason) {
-    return 'BaoCode can\'t update itself here ($reason). Download the new version from GitHub Releases.';
+  String updateManual(String appName, String updateSite, String reason) {
+    return '$appName can\'t update itself here ($reason). Download the new version from $updateSite.';
   }
 
   @override
   String get updateOpenDownloadPage => 'Open Download Page';
 
   @override
-  String updateUnfinished(String version, String current) {
-    return 'BaoCode $version wasn\'t installed: this is still $current. Try again from Settings > Updates, or download it from GitHub Releases.';
+  String updateUnfinished(
+    String appName,
+    String updateSite,
+    String version,
+    String current,
+  ) {
+    return '$appName $version wasn\'t installed: this is still $current. Try again from Settings > Updates, or download it from $updateSite.';
   }
 
   @override
@@ -7985,8 +8037,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateMode => 'Update Mode';
 
   @override
-  String get updateModeDescription =>
-      'Whether BaoCode looks for new versions by itself (update.mode).';
+  String updateModeDescription(Object appName) {
+    return 'Whether $appName looks for new versions by itself (update.mode).';
+  }
 
   @override
   String updateModeLabel(String name) {
@@ -8006,8 +8059,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diagnosticsTitle => 'Diagnostic Logs';
 
   @override
-  String get diagnosticsDescription =>
-      'Send BaoCode\'s error logs and the crash and hang reports the system kept of it to its developers to help track down a problem. Nothing is sent until you upload.';
+  String diagnosticsDescription(Object appName) {
+    return 'Send $appName\'s error logs and the crash and hang reports the system kept of it to its developers to help track down a problem. Nothing is sent until you upload.';
+  }
 
   @override
   String get diagnosticsUpload => 'Upload…';
@@ -8057,8 +8111,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diagnosticsUploaded => 'Uploaded. Report ID:';
 
   @override
-  String get diagnosticsUploadedDetail =>
-      'Give this ID to BaoCode\'s developers so they can find these logs.';
+  String diagnosticsUploadedDetail(Object appName) {
+    return 'Give this ID to $appName\'s developers so they can find these logs.';
+  }
 
   @override
   String diagnosticsOmittedDumps(int count) {
@@ -8345,8 +8400,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceSettingsReplyImageBranding => 'Reply Image Branding';
 
   @override
-  String get appearanceSettingsReplyImageBrandingDescription =>
-      'Show the BaoCode mark in the bottom-right corner when copying a reply as an image.';
+  String appearanceSettingsReplyImageBrandingDescription(Object appName) {
+    return 'Show the $appName mark in the bottom-right corner when copying a reply as an image.';
+  }
 
   @override
   String chatDateYearMonthDay(int year, String month, int day) {
@@ -8513,12 +8569,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get generalSettingsContextMenuExplorer => 'File Explorer Context Menu';
 
   @override
-  String get generalSettingsContextMenuDescription =>
-      'Adds \"Open with BaoCode\" (a new agent) and \"Open with Fast Ide\" (a new IDE window) to the context menu of files, folders and a folder\'s background.';
+  String generalSettingsContextMenuDescription(Object appName) {
+    return 'Adds \"Open with $appName\" (a new agent) and \"Open with Fast Ide\" (a new IDE window) to the context menu of files, folders and a folder\'s background.';
+  }
 
   @override
-  String get generalSettingsContextMenuMacNote =>
-      'Finder\'s own setting is in System Settings\' extensions, where the BaoCode extension can also be turned on and off.';
+  String generalSettingsContextMenuMacNote(Object appName) {
+    return 'Finder\'s own setting is in System Settings\' extensions, where the $appName extension can also be turned on and off.';
+  }
 
   @override
   String get generalSettingsContextMenuOn => 'On';
@@ -8731,7 +8789,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateButton => 'Update';
 
   @override
-  String get tipsSetupTitle => 'Set Up BaoCode';
+  String tipsSetupTitle(Object appName) {
+    return 'Set Up $appName';
+  }
 
   @override
   String tipsSetupCount(int done, int total) {
@@ -8764,8 +8824,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String tipsUpdated(String version, String features) {
-    return 'BaoCode was updated to $version. New: $features.';
+  String tipsUpdated(String appName, String version, String features) {
+    return '$appName was updated to $version. New: $features.';
   }
 
   @override
@@ -8779,8 +8839,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Features not turned on yet. Show Setup Guide brings back the setup checklist; \"workbench.tips.enabled\": false in settings.json turns tips off.';
 
   @override
-  String get tipContextMenuBody =>
-      'Open files and folders in BaoCode from their context menu.';
+  String tipContextMenuBody(Object appName) {
+    return 'Open files and folders in $appName from their context menu.';
+  }
 
   @override
   String tipShellCommandTitle(String name) {
@@ -8788,8 +8849,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String tipShellCommandBody(String name) {
-    return 'Open folders in BaoCode from a terminal: $name <path>.';
+  String tipShellCommandBody(String appName, String name) {
+    return 'Open folders in $appName from a terminal: $name <path>.';
   }
 
   @override
@@ -8807,14 +8868,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cmdShowSetupGuide => 'Show Setup Guide';
 
   @override
-  String get cmdStarOnGitHub => 'Star BaoCode on GitHub';
+  String cmdStarOnGitHub(Object appName) {
+    return 'Star $appName on GitHub';
+  }
 
   @override
-  String get starPromptMessage => 'Enjoying BaoCode?';
+  String starPromptMessage(Object appName) {
+    return 'Enjoying $appName?';
+  }
 
   @override
-  String get starPromptDetail =>
-      'BaoCode is free and open source. If it helps you, a star on GitHub helps other people find it.';
+  String starPromptDetail(Object appName) {
+    return '$appName is free and open source. If it helps you, a star on GitHub helps other people find it.';
+  }
 
   @override
   String get starPromptStar => 'Star on GitHub';
@@ -9007,15 +9073,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get networkSettingsTitle => 'Network';
 
   @override
-  String get networkSettingsDescription =>
-      'How BaoCode and the Claude Code it starts reach the internet.';
+  String networkSettingsDescription(Object appName) {
+    return 'How $appName and the Claude Code it starts reach the internet.';
+  }
 
   @override
   String get networkProxy => 'Proxy';
 
   @override
-  String get networkProxyDescription =>
-      'The proxy for BaoCode and Claude Code (http.proxyMode). System Proxy follows the system\'s settings, such as Clash\'s system proxy. New sessions take a change; restart a running one for it.';
+  String networkProxyDescription(Object appName) {
+    return 'The proxy for $appName and Claude Code (http.proxyMode). System Proxy follows the system\'s settings, such as Clash\'s system proxy. New sessions take a change; restart a running one for it.';
+  }
 
   @override
   String networkProxyLabel(String name) {
@@ -9074,8 +9142,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get networkProxyStatusOff => 'Direct.';
 
   @override
-  String get networkProxyStatusAutoConfig =>
-      'Direct: the system sets its proxy with an auto-config (PAC) file, which BaoCode doesn\'t follow. Turn on Clash\'s system proxy, or enter the address manually.';
+  String networkProxyStatusAutoConfig(Object appName) {
+    return 'Direct: the system sets its proxy with an auto-config (PAC) file, which $appName doesn\'t follow. Turn on Clash\'s system proxy, or enter the address manually.';
+  }
 
   @override
   String get networkProxyRefresh => 'Detect Again';
@@ -9156,8 +9225,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get extsCapabilityPartial => 'Partly supported';
 
   @override
-  String get extsCapabilityPartialDetail =>
-      'Its themes apply; the rest of it does nothing in BaoCode.';
+  String extsCapabilityPartialDetail(Object appName) {
+    return 'Its themes apply; the rest of it does nothing in $appName.';
+  }
 
   @override
   String extsEngineIncompatible(String current, String requested) {
@@ -9367,8 +9437,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get extsCapabilityUnsupported => 'Not supported';
 
   @override
-  String get extsCapabilityUnsupportedDetail =>
-      'It has no color or file icon theme: BaoCode only uses themes from extensions.';
+  String extsCapabilityUnsupportedDetail(Object appName) {
+    return 'It has no color or file icon theme: $appName only uses themes from extensions.';
+  }
 
   @override
   String get extsFindingCode => 'Its code does not run.';
@@ -9483,8 +9554,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'phone iphone android ios pair qr code remote lan';
 
   @override
-  String get mobileSettingsDescription =>
-      'Follow and drive this computer\'s agents from BaoCode on your phone: directly on the same network, across the internet through a hole punched in the routers between them, or through BaoCode\'s relay when neither works. What goes between them is end-to-end encrypted; a relay cannot read it.';
+  String mobileSettingsDescription(Object appName) {
+    return 'Follow and drive this computer\'s agents from $appName on your phone: directly on the same network, across the internet through a hole punched in the routers between them, or through $appName\'s relay when neither works. What goes between them is end-to-end encrypted; a relay cannot read it.';
+  }
 
   @override
   String get mobileAllow => 'Allow Phones to Connect';
@@ -9518,8 +9590,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mobilePair => 'Pair a Phone';
 
   @override
-  String get mobilePairDescription =>
-      'Scan the code with BaoCode on the phone (Me → Paired computers → Pair a computer), or pick this computer under Nearby Computers there.';
+  String mobilePairDescription(Object appName) {
+    return 'Scan the code with $appName on the phone (Me → Paired computers → Pair a computer), or pick this computer under Nearby Computers there.';
+  }
 
   @override
   String get mobilePairShow => 'Show QR Code';
@@ -9542,7 +9615,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mobileGetAppDescription =>
-      'Scan with the phone\'s camera: the same downloads as on baocode.dev.';
+      'Scan with your phone’s camera to download the mobile app.';
 
   @override
   String get mobileGetAndroidDetail => 'The APK; it keeps itself up to date';
@@ -9686,15 +9759,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mobileRelayModeAuto => 'Automatic';
 
   @override
-  String get mobileRelayModeAutoDescription =>
-      'BaoCode\'s relays, the nearest that answers.';
+  String mobileRelayModeAutoDescription(Object appName) {
+    return '$appName\'s relays, the nearest that answers.';
+  }
 
   @override
   String get mobileRelayModePinned => 'Your List';
 
   @override
-  String get mobileRelayModePinnedDescription =>
-      'The relays you list, in order: the next when one cannot be reached, and back to an earlier one once it can. BaoCode\'s, or custom addresses.';
+  String mobileRelayModePinnedDescription(Object appName) {
+    return 'The relays you list, in order: the next when one cannot be reached, and back to an earlier one once it can. $appName\'s, or custom addresses.';
+  }
 
   @override
   String get mobileRelayModeDirect => 'Direct Only';
@@ -9780,8 +9855,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get builtinCoreSettingsTitle => 'Built-in Core';
 
   @override
-  String get builtinCoreSettingsDescription =>
-      'Customize the system prompt used by BaoCode\'s built-in core. Changes apply to new conversations; bots keep their own prompts.';
+  String builtinCoreSettingsDescription(Object appName) {
+    return 'Customize the system prompt used by $appName\'s built-in core. Changes apply to new conversations; bots keep their own prompts.';
+  }
 
   @override
   String get builtinCoreSystemPromptGroup => 'System Prompt';
@@ -9804,8 +9880,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get builtinCoreModeReplace => 'Replace Default';
 
   @override
-  String get builtinCoreModeDefaultDetail =>
-      'Uses BaoCode\'s default core instructions.';
+  String builtinCoreModeDefaultDetail(Object appName) {
+    return 'Uses $appName\'s default core instructions.';
+  }
 
   @override
   String get builtinCoreModeAppendDetail =>
@@ -10340,7 +10417,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get stashImplement => 'Implement in BaoCode';
+  String stashImplement(Object appName) {
+    return 'Implement in $appName';
+  }
 
   @override
   String get stashImplementHow => 'How should the agent work on it?';
@@ -10456,8 +10535,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stashSettingsDirectoryReset => 'Default';
 
   @override
-  String get stashSettingsDirectoryRestart =>
-      'Takes effect after BaoCode restarts.';
+  String stashSettingsDirectoryRestart(Object appName) {
+    return 'Takes effect after $appName restarts.';
+  }
 
   @override
   String get stashAll => 'All';
@@ -10599,8 +10679,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String accountsSignOutDetail(String forge) {
-    return 'The token is deleted from this computer. To revoke BaoCode\'s access altogether, revoke it in your $forge settings too.';
+  String accountsSignOutDetail(String appName, String forge) {
+    return 'The token is deleted from this computer. To revoke $appName\'s access altogether, revoke it in your $forge settings too.';
   }
 
   @override
@@ -10652,11 +10732,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String accountsCertificateDetail(
+    String appName,
     String host,
     String issuer,
     String fingerprint,
   ) {
-    return 'The certificate of $host cannot be verified ($issuer).\n\nSHA-256 fingerprint:\n$fingerprint\n\nTrusting it lets BaoCode reach this server, and only the certificate with this fingerprint is accepted. You are asked again if the certificate changes.';
+    return 'The certificate of $host cannot be verified ($issuer).\n\nSHA-256 fingerprint:\n$fingerprint\n\nTrusting it lets $appName reach this server, and only the certificate with this fingerprint is accepted. You are asked again if the certificate changes.';
   }
 
   @override
@@ -10668,8 +10749,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String accountsBrowserDetail(String host) {
-    return 'Enter this code on $host to let BaoCode access your account:';
+  String accountsBrowserDetail(String appName, String host) {
+    return 'Enter this code on $host to let $appName access your account:';
   }
 
   @override
@@ -10887,8 +10968,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stashWelcomeAgentTitle => 'Hand it to an agent';
 
   @override
-  String get stashWelcomeAgent =>
-      'Click Implement in BaoCode, or mention it in a conversation; the conversation and the stash stay linked.';
+  String stashWelcomeAgent(Object appName) {
+    return 'Click Implement in $appName, or mention it in a conversation; the conversation and the stash stay linked.';
+  }
 
   @override
   String get stashWelcomeTrackTitle => 'See how it goes';
@@ -10963,16 +11045,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserSettingsNotRunning => 'No browser connected';
 
   @override
-  String get browserSettingsNotRunningDescription =>
-      'Open a browser with BaoCode\'s extension: it connects automatically.';
+  String browserSettingsNotRunningDescription(Object appName) {
+    return 'Open a browser with $appName\'s extension: it connects automatically.';
+  }
 
   @override
   String get browserSettingsSandboxed =>
       'Snap and Flatpak browsers can\'t connect';
 
   @override
-  String get browserSettingsSandboxedDescription =>
-      'Their sandbox keeps BaoCode\'s helper from running. Install the browser from its own .deb or .rpm package instead, such as Google Chrome from google.com/chrome.';
+  String browserSettingsSandboxedDescription(Object appName) {
+    return 'Their sandbox keeps $appName\'s helper from running. Install the browser from its own .deb or .rpm package instead, such as Google Chrome from google.com/chrome.';
+  }
 
   @override
   String browserSettingsConnected(String browser) {
@@ -11009,15 +11093,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'The extension is out of date. From the store, it updates automatically, or click Update in chrome://extensions; installed manually, download the zip again, replace the folder\'s contents and click reload.';
 
   @override
-  String get browserSettingsAppOld =>
-      'The extension is newer than this BaoCode. Update BaoCode.';
+  String browserSettingsAppOld(Object appName) {
+    return 'The extension is newer than this $appName. Update $appName.';
+  }
 
   @override
   String get browserSettingsNoFileAccess => 'File access is off';
 
   @override
-  String get browserSettingsNoFileAccessDescription =>
-      'Agents can\'t open local HTML files or upload files. In chrome://extensions, click Details on BaoCode and turn on Allow access to file URLs.';
+  String browserSettingsNoFileAccessDescription(Object appName) {
+    return 'Agents can\'t open local HTML files or upload files. In chrome://extensions, click Details on $appName and turn on Allow access to file URLs.';
+  }
 
   @override
   String get browserSettingsInstall => 'Get the Extension';
@@ -11049,8 +11135,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserHistoryTitle => 'Debugging history';
 
   @override
-  String get browserHistoryDescription =>
-      'What the tabs shared with BaoCode do is kept as it happens, no recording needed: the pages, the requests, console errors and warnings. Agents look back at it when you ask (“it failed when I saved”). Kept on this computer; cookies and tokens are not.';
+  String browserHistoryDescription(Object appName) {
+    return 'What the tabs shared with $appName do is kept as it happens, no recording needed: the pages, the requests, console errors and warnings. Agents look back at it when you ask (“it failed when I saved”). Kept on this computer; cookies and tokens are not.';
+  }
 
   @override
   String get browserHistoryDetailed => 'Detailed history';
@@ -11090,15 +11177,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get browserWelcomeTitle => 'Agents can use your browser now';
 
   @override
-  String get browserWelcomeLead =>
-      'With BaoCode\'s extension, agents open pages, read them, click and type in your own Chrome, signed in as you are.';
+  String browserWelcomeLead(Object appName) {
+    return 'With $appName\'s extension, agents open pages, read them, click and type in your own Chrome, signed in as you are.';
+  }
 
   @override
   String get browserWelcomeSharedTitle => 'Only the tabs you share';
 
   @override
-  String get browserWelcomeShared =>
-      'They work in the yellow BaoCode tab group alone; your other tabs stay yours.';
+  String browserWelcomeShared(Object appName) {
+    return 'They work in the yellow $appName tab group alone; your other tabs stay yours.';
+  }
 
   @override
   String get browserWelcomeWatchTitle => 'Watch it work';
@@ -11131,8 +11220,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get browserWelcomeTry =>
-      'Try telling an agent: “Open baocode.dev and look at the download page.”';
+  String browserWelcomeTry(Object downloadSite) {
+    return 'Try telling an agent: “Open $downloadSite and look at the download page.”';
+  }
 
   @override
   String get browserWelcomeUnpacked => 'Developer Mode Zip';
@@ -11156,8 +11246,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelWelcomeTitle => 'Pick a Model to Start';
 
   @override
-  String get modelWelcomeLead =>
-      'BaoCode runs your agents on a model of your choosing. Add an upstream, a service with an API key, and its models are ready to use.';
+  String modelWelcomeLead(Object appName) {
+    return '$appName runs your agents on a model of your choosing. Add an upstream, a service with an API key, and its models are ready to use.';
+  }
 
   @override
   String get modelWelcomeAnyTitle => 'Any upstream';
@@ -11362,8 +11453,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'The server\'s Claude Code CLI if it has one, else the built-in core.';
 
   @override
-  String get sshServerCoreBuiltinHint =>
-      'BaoCode\'s own core: it runs on the upstreams of Settings → Models.';
+  String sshServerCoreBuiltinHint(Object appName) {
+    return '$appName\'s own core: it runs on the upstreams of Settings → Models.';
+  }
 
   @override
   String get sshServerCoreCliHint =>
@@ -11443,7 +11535,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'WSL could not start this distribution: check that WSL is installed and that the distribution is listed by wsl --list.';
 
   @override
-  String get channelSetupTitle => 'Welcome to BaoCode';
+  String channelSetupTitle(Object appName) {
+    return 'Welcome to $appName';
+  }
 
   @override
   String get channelSetupLead =>
@@ -11453,22 +11547,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get channelSetupStepTitle => 'Finish setup in your browser';
 
   @override
-  String get channelSetupStep =>
-      'BaoCode opens baocode.dev in your browser. Once the page says it\'s done, BaoCode continues on its own.';
+  String channelSetupStep(Object appName) {
+    return '$appName opens baocode.dev in your browser. Once the page says it\'s done, $appName continues on its own.';
+  }
 
   @override
   String get channelSetupWaitingTitle => 'Waiting for your browser…';
 
   @override
-  String get channelSetupWaiting =>
-      'Once the page says it\'s done, BaoCode continues on its own. Closed the page by mistake? Open it again.';
+  String channelSetupWaiting(Object appName) {
+    return 'Once the page says it\'s done, $appName continues on its own. Closed the page by mistake? Open it again.';
+  }
 
   @override
   String get channelSetupOpenFailedTitle => 'Your browser didn\'t open';
 
   @override
-  String get channelSetupOpenFailed =>
-      'Copy this address and open it in your browser. Once the page says it\'s done, BaoCode continues on its own.';
+  String channelSetupOpenFailed(Object appName) {
+    return 'Copy this address and open it in your browser. Once the page says it\'s done, $appName continues on its own.';
+  }
 
   @override
   String get channelSetupAddressCopied => 'Copied';
@@ -11504,8 +11601,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'That isn\'t the link from the page. Copy the whole link shown there.';
 
   @override
-  String get channelSetupLinkOther =>
-      'That link is for another BaoCode install. Use the page this BaoCode opened.';
+  String channelSetupLinkOther(Object appName) {
+    return 'That link is for another $appName install. Use the page this $appName opened.';
+  }
 
   @override
   String get channelSetupTrouble => 'Having trouble?';
@@ -11521,8 +11619,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get channelSetupPrivateTitle => 'Nothing personal';
 
   @override
-  String get channelSetupPrivate =>
-      'The page only tells BaoCode where you heard of it, like a video or a website.';
+  String channelSetupPrivate(Object appName) {
+    return 'The page only tells $appName where you heard of it, like a video or a website.';
+  }
 
   @override
   String get channelSetupFindingTitle => 'Getting your channel ready…';
@@ -11534,8 +11633,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get channelSetupSiteOfflineTitle => 'Can\'t reach baocode.dev';
 
   @override
-  String get channelSetupSiteOffline =>
-      'BaoCode needs to be online to read your channel. Check your connection and retry.';
+  String channelSetupSiteOffline(Object appName) {
+    return '$appName needs to be online to read your channel. Check your connection and retry.';
+  }
 
   @override
   String get channelSetupUnavailableTitle => 'This channel isn\'t available';
@@ -11587,8 +11687,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get channelAccountSignOutTitle => 'Sign out?';
 
   @override
-  String channelAccountSignOutDetail(String channel) {
-    return 'You\'ll need to sign in to $channel again to keep using BaoCode.';
+  String channelAccountSignOutDetail(String appName, String channel) {
+    return 'You\'ll need to sign in to $channel again to keep using $appName.';
   }
 
   @override
@@ -11855,8 +11955,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stashFilterNotIssue => 'Local only';
 
   @override
-  String get stashImplementEmpty =>
-      'Write something first, then implement it in BaoCode';
+  String stashImplementEmpty(Object appName) {
+    return 'Write something first, then implement it in $appName';
+  }
 
   @override
   String stashIssueDuplicateBanner(String issue, String stash) {
@@ -13833,8 +13934,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ustatConversationEmpty => 'No calls kept for this conversation';
 
   @override
-  String get ustatConversationEmptyDetail =>
-      'Only conversations on a custom upstream are counted: Claude\'s official service does not go through BaoCode\'s proxy.';
+  String ustatConversationEmptyDetail(Object appName) {
+    return 'Only conversations on a custom upstream are counted: Claude\'s official service does not go through $appName\'s proxy.';
+  }
 
   @override
   String get ustatRecordOff => 'Usage is not being recorded';
@@ -13853,8 +13955,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ustatRecord => 'Record usage';
 
   @override
-  String get ustatRecordDescription =>
-      'Claude Code\'s own calls are read from what it prints; sessions on a custom upstream go through BaoCode\'s local proxy, which keeps each call. Applies to agents started from now on.';
+  String ustatRecordDescription(Object appName) {
+    return 'Claude Code\'s own calls are read from what it prints; sessions on a custom upstream go through $appName\'s local proxy, which keeps each call. Applies to agents started from now on.';
+  }
 
   @override
   String get ustatRecordOffDescription =>
@@ -14336,8 +14439,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'A million tokens each. Costs are worked out at the prices as they are now, the calls before a change included, unless a price is set from a date on.';
 
   @override
-  String get ustatPricesAgentHint =>
-      'BaoCode can keep these for you: ask it in a chat to look up the current prices of these models and update them. It checks the upstream\'s own pricing page and writes them here.';
+  String ustatPricesAgentHint(Object appName) {
+    return '$appName can keep these for you: ask it in a chat to look up the current prices of these models and update them. It checks the upstream\'s own pricing page and writes them here.';
+  }
 
   @override
   String get ustatPriceCurrency => 'Currency';
@@ -14670,8 +14774,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get generalSettingsRewindFiles => 'Edited Messages';
 
   @override
-  String get generalSettingsRewindFilesDescription =>
-      'When you edit an earlier message and send it again, what happens to the files the agent changed after it. Commands\' (Bash) changes are not tracked. Claude Code and BaoCode agent only.';
+  String generalSettingsRewindFilesDescription(Object appName) {
+    return 'When you edit an earlier message and send it again, what happens to the files the agent changed after it. Commands\' (Bash) changes are not tracked. Claude Code and $appName agent only.';
+  }
 
   @override
   String get generalSettingsRewindAsk => 'Ask Each Time';
@@ -14730,12 +14835,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Its settings, keybindings and upstreams replace yours; settings it does not have stay as they are.';
 
   @override
-  String get settingsTransferImported =>
-      'Imported. Some settings take effect once BaoCode restarts.';
+  String settingsTransferImported(Object appName) {
+    return 'Imported. Some settings take effect once $appName restarts.';
+  }
 
   @override
-  String get settingsTransferNotAFile =>
-      'This is not a settings file BaoCode exported.';
+  String settingsTransferNotAFile(Object appName) {
+    return 'This is not a settings file $appName exported.';
+  }
 
   @override
   String settingsTransferFailed(String error) {
@@ -14754,7 +14861,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get generalSettingsCommandLine => 'Command Line';
 
   @override
-  String get baoBashRecommended => 'BaoCode Bash (recommended)';
+  String baoBashRecommended(Object appName) {
+    return '$appName Bash (recommended)';
+  }
 
   @override
   String get baoBashDescription =>
@@ -14798,7 +14907,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get baoBashNoticeTitle => 'On Windows, BaoCode Bash is recommended';
+  String baoBashNoticeTitle(Object appName) {
+    return 'On Windows, $appName Bash is recommended';
+  }
 
   @override
   String get baoBashNoticeBody =>
@@ -15204,13 +15315,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'External takeover or override entries were found in your Claude Code settings file. Modifying this file directly (or letting third-party tools take it over) can cause context size, model, or reasoning options to stop working.';
 
   @override
-  String claudeSettingsGuardSourceNote(String source) {
-    return 'Likely written by $source. Manage upstreams in BaoCode\'s Settings → Models instead of modifying Claude Code\'s configuration file.';
+  String claudeSettingsGuardSourceNote(String appName, String source) {
+    return 'Likely written by $source. Manage upstreams in $appName\'s Settings → Models instead of modifying Claude Code\'s configuration file.';
   }
 
   @override
-  String get claudeSettingsGuardGuidance =>
-      'Avoid modifying Claude Code\'s configuration file directly. Add and switch custom upstreams in BaoCode\'s Settings → Models instead.';
+  String claudeSettingsGuardGuidance(Object appName) {
+    return 'Avoid modifying Claude Code\'s configuration file directly. Add and switch custom upstreams in $appName\'s Settings → Models instead.';
+  }
 
   @override
   String get claudeSettingsGuardBackupNote =>
@@ -15262,8 +15374,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'System / shell environment variables';
 
   @override
-  String get claudeSettingsGuardEnvNote =>
-      'The entries above come from your OS or shell environment (such as Windows user/system environment variables or shell profiles). BaoCode cannot remove them automatically—remove them manually and restart BaoCode.';
+  String claudeSettingsGuardEnvNote(Object appName) {
+    return 'The entries above come from your OS or shell environment (such as Windows user/system environment variables or shell profiles). $appName cannot remove them automatically—remove them manually and restart $appName.';
+  }
 
   @override
   String claudeSettingsGuardEnvBanner(int count) {
@@ -15586,8 +15699,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pluginsCreateWithChat => 'Build with Chat';
 
   @override
-  String get pluginsCreatePrompt =>
-      'Help me build and connect a new BaoCode plugin for ';
+  String pluginsCreatePrompt(Object appName) {
+    return 'Help me build and connect a new $appName plugin for ';
+  }
 
   @override
   String get pluginsSearchPlaceholder => 'Search plugins…';
@@ -15597,7 +15711,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Showing Claude Code extensions on this remote host. Agent plugins are managed on this computer.';
 
   @override
-  String get pluginsEmptyWelcomeTitle => 'Extend BaoCode with plugins';
+  String pluginsEmptyWelcomeTitle(Object appName) {
+    return 'Extend $appName with plugins';
+  }
 
   @override
   String get pluginsEmptyWelcomeBody =>
@@ -15713,8 +15829,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pluginsAccountMoveDown => 'Move down';
 
   @override
-  String pluginsAccountRemoveConfirm(String label) {
-    return 'Remove account \"$label\"? Its stored credentials in BaoCode will be deleted.';
+  String pluginsAccountRemoveConfirm(String appName, String label) {
+    return 'Remove account \"$label\"? Its stored credentials in $appName will be deleted.';
   }
 
   @override

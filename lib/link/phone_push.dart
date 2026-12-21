@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:bao_link/bao_link.dart';
 import 'package:flutter/foundation.dart' show VoidCallback;
 
+import '../platform/app_platform.dart';
 import '../bots/bots.dart';
 import '../chat/chat_session.dart';
 import '../workspace/workspace.dart';
@@ -235,7 +236,7 @@ class PushWatcher {
       events.add(
         _AgentEvent(
           '$desktop/$id',
-          title.isEmpty ? 'BaoCode' : title,
+          title.isEmpty ? AppPlatform.appName : title,
           asking: asking,
         ),
       );

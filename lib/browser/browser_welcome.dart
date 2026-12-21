@@ -106,7 +106,7 @@ class _BrowserWelcomeState extends State<BrowserWelcome>
       (
         const Icon(Codicons.lock, size: 15),
         l10n.browserWelcomeSharedTitle,
-        l10n.browserWelcomeShared,
+        l10n.browserWelcomeShared(appDisplayName),
       ),
       (
         const Icon(Codicons.eye, size: 15),
@@ -123,7 +123,7 @@ class _BrowserWelcomeState extends State<BrowserWelcome>
     final String text;
     if (connected != null) {
       title = l10n.browserWelcomeConnected(connected.displayName);
-      text = l10n.browserWelcomeTry;
+      text = l10n.browserWelcomeTry(downloadSiteName);
     } else if (!bridge.enabled) {
       title = l10n.browserWelcomeInstallTitle;
       text = l10n.browserWelcomeTurnedOff;
@@ -147,7 +147,7 @@ class _BrowserWelcomeState extends State<BrowserWelcome>
           animation: _step(.3, .7),
           child: WelcomeHeading(
             title: l10n.browserWelcomeTitle,
-            lead: l10n.browserWelcomeLead,
+            lead: l10n.browserWelcomeLead(appDisplayName),
           ),
         ),
         const SizedBox(height: 10),
@@ -377,9 +377,9 @@ class _Window extends StatelessWidget {
                         color: yellow,
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: const Text(
-                        'BaoCode',
-                        style: TextStyle(
+                      child: Text(
+                        appDisplayName,
+                        style: const TextStyle(
                           color: Color(0xFF1B1A17),
                           fontSize: 8.5,
                           fontWeight: FontWeight.w600,

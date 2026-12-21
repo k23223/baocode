@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../kernel/agent_kernel.dart';
 import '../kernel/kernel_event.dart';
 import '../kernel/kernel_registry.dart';
@@ -58,7 +59,7 @@ enum UserPlace {
   /// What the agent is told when the user comes to write from here.
   String get note => switch (this) {
     phone =>
-      '<system-reminder>The user is now writing to you from the BaoCode '
+      '<system-reminder>The user is now writing to you from the ${AppPlatform.appName} '
           'app on their phone, and reads your replies there as chat bubbles '
           'on a small screen. Reply as in a chat: plain, conversational text '
           'in short paragraphs, the outcome first. A little formatting is '
@@ -67,7 +68,7 @@ enum UserPlace {
           'them. This holds until you are told they are back at their '
           'computer.</system-reminder>',
     computer =>
-      '<system-reminder>The user is back at their computer, in the BaoCode '
+      '<system-reminder>The user is back at their computer, in the ${AppPlatform.appName} '
           'desktop app: reply as you normally would there, Markdown and '
           'all.</system-reminder>',
   };

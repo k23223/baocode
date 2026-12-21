@@ -1,3 +1,5 @@
+import '../platform/app_platform.dart';
+
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -102,7 +104,7 @@ Future<String> _soundFile(Uint8List bytes) async {
 Future<void> notifyLinux(String title, String body) async {
   try {
     await Process.start('notify-send', [
-      '--app-name=BaoCode',
+      '--app-name=${AppPlatform.appName}',
       title,
       body,
     ], mode: ProcessStartMode.detached);

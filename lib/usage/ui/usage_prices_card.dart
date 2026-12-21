@@ -152,7 +152,7 @@ class UsagePricesCard extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      l10n.ustatPricesAgentHint,
+                      l10n.ustatPricesAgentHint(appDisplayName),
                       style: UsageText.faint,
                     ),
                   ),

@@ -56,7 +56,7 @@ class FeatureTipsCard extends StatelessWidget {
             child: Row(
               children: [
                 Text(
-                  l10n.tipsSetupTitle,
+                  l10n.tipsSetupTitle(appDisplayName),
                   style: TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 13,

@@ -1067,7 +1067,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
         final choice = await showIdeDialog(
           context,
           message: l10n.modelsAccountsImportConfirm,
-          detail: l10n.modelsAccountsImportConfirmDetail,
+          detail: l10n.modelsAccountsImportConfirmDetail(appDisplayName),
           buttons: [l10n.modelsAccountsImport],
         );
         if (!mounted || choice != 0) return;
@@ -1461,7 +1461,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
         const SizedBox(height: 16),
         SettingsFolding(
           title: l10n.modelsRoles,
-          description: l10n.modelsRolesDescription,
+          description: l10n.modelsRolesDescription(appDisplayName),
           open: _rolesOpen,
           onToggle: () => setState(() => _rolesOpen = !_rolesOpen),
           children: _roles(context),
@@ -1568,7 +1568,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
     return SettingsGroup(
       title: l10n.modelsAccounts,
       description: antigravity
-          ? l10n.modelsAccountsDescriptionAntigravity
+          ? l10n.modelsAccountsDescriptionAntigravity(appDisplayName)
           : l10n.modelsAccountsDescription,
       children: [
         if (provider.accounts.isEmpty)

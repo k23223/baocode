@@ -21,6 +21,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../kernel/plugins/plugin_claude_transport.dart'
     show
         RemoteMcpCallResult,
@@ -632,7 +633,7 @@ class RemoteMcpServer {
             '`task_id` and `output_file`. Read `output_file` with `Read` to '
             'inspect output and stop it with `TaskStop` — MCP does not '
             'automatically notify you when a background task ends. On Windows '
-            'hosts, BaoCode Bash (with built-in Unix tools such as `rg`, '
+            'hosts, ${AppPlatform.appName} Bash (with built-in Unix tools such as `rg`, '
             '`grep`, `sed`, `awk`, `find`, `jq`, `tar`, `diff`, and coreutils) '
             'is provisioned automatically when available. Output is truncated '
             'to 30,000 characters per stream.$noteSuffix',

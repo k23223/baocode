@@ -8,6 +8,7 @@ import 'package:bao_remote/local.dart' show ClaudeEnvironment;
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../platform/data_dir.dart';
 import 'host_server_platform.dart'
     if (dart.library.ffi) 'host_server_platform_ffi.dart';
@@ -197,14 +198,14 @@ class DownloadedServerBinaries implements GzippedRemoteServerBinaries {
     } on Object catch (error) {
       throw SshConnectException(
         SshFailure.server,
-        'The BaoCode server for $name could not be downloaded',
+        'The ${AppPlatform.appName} server for $name could not be downloaded',
         detail: '${download.url}: $error',
       );
     }
     if (!await download.matchesAsync(bytes)) {
       throw SshConnectException(
         SshFailure.server,
-        'The BaoCode server downloaded for $name is not the one this '
+        'The ${AppPlatform.appName} server downloaded for $name is not the one this '
         'app was built with',
         detail: '${download.url}',
       );
@@ -376,7 +377,7 @@ class SourceServerBinaries implements RemoteServerBinaries {
     if (os != 'linux' && platform != host) {
       throw SshConnectException(
         SshFailure.server,
-        'The BaoCode server for $name can only be built on '
+        'The ${AppPlatform.appName} server for $name can only be built on '
         '${os == 'darwin' ? 'a Mac' : 'Windows'} of that architecture: run '
         'tool/build_remote_server.dart there (--only $platform), and give '
         'its build to this one with --from',
@@ -408,7 +409,7 @@ class SourceServerBinaries implements RemoteServerBinaries {
         _built.remove(platform);
         throw SshConnectException(
           SshFailure.server,
-          'The BaoCode server could not be built for $name',
+          'The ${AppPlatform.appName} server could not be built for $name',
           detail: '${result.stdout}\n${result.stderr}'.trim(),
         );
       }

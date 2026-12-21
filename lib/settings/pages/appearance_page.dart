@@ -609,8 +609,10 @@ class AppearanceSettingsPage extends StatelessWidget {
                 ),
                 SettingsSwitchRow(
                   label: l10n.appearanceSettingsReplyImageBranding,
-                  description:
-                      l10n.appearanceSettingsReplyImageBrandingDescription,
+                  description: l10n
+                      .appearanceSettingsReplyImageBrandingDescription(
+                        appDisplayName,
+                      ),
                   value: ReplyImageBranding.shown.value,
                   onChanged: _selectReplyImageBranding,
                 ),

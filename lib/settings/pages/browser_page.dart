@@ -158,7 +158,7 @@ class BrowserSettingsPage extends StatelessWidget {
           if (bridge.enabled)
             SettingsGroup(
               title: l10n.browserHistoryTitle,
-              description: l10n.browserHistoryDescription,
+              description: l10n.browserHistoryDescription(appDisplayName),
               children: [
                 SettingsSwitchRow(
                   label: l10n.browserHistoryDetailed,
@@ -233,7 +233,9 @@ class BrowserSettingsPage extends StatelessWidget {
     AppLocalizations l10n,
     BrowserBridge bridge,
   ) {
-    if (bridge.otherApp) return [(l10n.browserOtherApp, null, null)];
+    if (bridge.otherApp) {
+      return [(l10n.browserOtherApp(appDisplayName), null, null)];
+    }
     final browsers = bridge.browsers;
     final mismatched = bridge.mismatched;
     if (browsers.isEmpty && mismatched.isEmpty) {
@@ -241,7 +243,7 @@ class BrowserSettingsPage extends StatelessWidget {
         bridge.connectedBefore
             ? (
                 l10n.browserSettingsNotRunning,
-                l10n.browserSettingsNotRunningDescription,
+                l10n.browserSettingsNotRunningDescription(appDisplayName),
                 null,
               )
             : (
@@ -252,7 +254,7 @@ class BrowserSettingsPage extends StatelessWidget {
         if (bridge.sandboxedBrowsers)
           (
             l10n.browserSettingsSandboxed,
-            l10n.browserSettingsSandboxedDescription,
+            l10n.browserSettingsSandboxedDescription(appDisplayName),
             null,
           ),
       ];
@@ -279,7 +281,7 @@ class BrowserSettingsPage extends StatelessWidget {
           (
             l10n.browserSettingsNoFileAccess,
             '${bridge.labelOf(browser)}: '
-                '${l10n.browserSettingsNoFileAccessDescription}',
+                '${l10n.browserSettingsNoFileAccessDescription(appDisplayName)}',
             null,
           ),
       for (final browser in mismatched)
@@ -287,7 +289,7 @@ class BrowserSettingsPage extends StatelessWidget {
           l10n.browserSettingsIncompatible(browser.displayName),
           browser.protocol < BrowserBridge.protocol
               ? l10n.browserSettingsExtensionOld
-              : l10n.browserSettingsAppOld,
+              : l10n.browserSettingsAppOld(appDisplayName),
           null,
         ),
     ];

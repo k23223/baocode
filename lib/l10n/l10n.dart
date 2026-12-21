@@ -6,6 +6,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../platform/app_platform.dart';
+import '../update/update_manifest.dart' show relayOrigin;
 import 'app_localizations.dart';
 import 'app_localizations_en.dart';
 
@@ -20,6 +21,16 @@ extension AppLocalizationsContext on BuildContext {
   AppLocalizations get l10n =>
       AppLocalizations.of(this) ?? englishLocalizations;
 }
+
+/// Pass the brand as a localization argument, never rewrite formatted text:
+/// interpolated paths, account names and errors must remain verbatim.
+String get appDisplayName => AppPlatform.appName;
+
+String get downloadSiteName =>
+    AppPlatform.isRelayClient ? Uri.parse(relayOrigin).host : 'baocode.dev';
+
+String get updateSiteName =>
+    AppPlatform.isRelayClient ? downloadSiteName : 'GitHub Releases';
 
 extension AppLocalizationsPlatform on AppLocalizations {
   /// The system's file manager, as the system names it: Finder, File

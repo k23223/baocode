@@ -1,3 +1,5 @@
+import '../platform/app_platform.dart';
+
 /// Who the commits and pull requests an agent writes credit: the
 /// `chat.commitAttribution` setting. Read as each agent starts, so a change
 /// applies to the agents started after it.
@@ -18,9 +20,12 @@ enum CommitAttribution {
   /// When the setting is unset, or not one of these.
   static const fallback = baocode;
 
-  static const baoCodeCommit = 'Co-Authored-By: BaoCode <noreply@baocode.dev>';
-  static const baoCodePullRequest =
-      '🤖 Generated with [BaoCode](https://baocode.dev)';
+  // Preserve the existing Git account; only the display name varies.
+  static String get baoCodeCommit =>
+      'Co-Authored-By: ${AppPlatform.appName} <noreply@baocode.dev>';
+  static String get baoCodePullRequest => AppPlatform.isRelayClient
+      ? '🤖 Generated with [${AppPlatform.appName}](https://www.mxouai.com)'
+      : '🤖 Generated with [BaoCode](https://baocode.dev)';
 
   static CommitAttribution parse(Object? setting) =>
       values.where((value) => value.name == setting).firstOrNull ?? fallback;

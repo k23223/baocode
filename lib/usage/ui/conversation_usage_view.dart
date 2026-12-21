@@ -355,7 +355,7 @@ class _ConversationUsageViewState extends State<ConversationUsageView> {
       title: _sessionId == null
           ? l10n.ustatConversationNew
           : l10n.ustatConversationEmpty,
-      detail: l10n.ustatConversationEmptyDetail,
+      detail: l10n.ustatConversationEmptyDetail(appDisplayName),
     );
   }
 

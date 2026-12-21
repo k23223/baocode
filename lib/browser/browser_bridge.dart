@@ -680,7 +680,7 @@ class BrowserBridge extends ChangeNotifier {
     }
     final manifest = const JsonEncoder.withIndent('  ').convert({
       'name': hostName,
-      'description': 'BaoCode',
+      'description': AppPlatform.appName,
       'path': hostExecutable,
       'type': 'stdio',
       'allowed_origins': [
@@ -1172,9 +1172,9 @@ class BrowserConnection {
   }
 
   /// What to tell when [fileAccess] is false: only the user can turn it on.
-  static const fileAccessHelp =
-      'The browser does not let BaoCode\'s extension reach local files. Ask '
-      'the user to open chrome://extensions, click Details on BaoCode and '
+  static String get fileAccessHelp =>
+      'The browser does not let ${AppPlatform.appName}\'s extension reach local files. Ask '
+      'the user to open chrome://extensions, click Details on the extension and '
       'turn on "Allow access to file URLs" (then try again; the extension '
       'reloads).';
 

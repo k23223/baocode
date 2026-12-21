@@ -6,6 +6,7 @@
 // object stands for all of them, and every member has a harmless default
 // so tests and the glue override only what they have.
 
+import '../../platform/app_platform.dart';
 import '../../base/uri.dart' show VsUri;
 
 import '../common/debug_model.dart';
@@ -113,7 +114,7 @@ final class DebugPickItem<T> {
 
 /// The IDE, as the debug service sees it.
 class DebugServiceHost {
-  String get productName => 'BaoCode';
+  String get productName => AppPlatform.appName;
 
   String get locale => 'en';
 

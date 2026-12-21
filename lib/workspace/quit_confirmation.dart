@@ -44,7 +44,7 @@ abstract final class QuitConfirmation {
       unawaited(
         showIdeDialog(
           context,
-          message: l10n.quitConfirmMessage,
+          message: l10n.quitConfirmMessage(appDisplayName),
           detail: remote > 0
               ? '${l10n.quitConfirmDetail}\n${l10n.quitConfirmRemote(remote)}'
               : l10n.quitConfirmDetail,

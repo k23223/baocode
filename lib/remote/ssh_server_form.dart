@@ -592,7 +592,7 @@ class SshServerFormFieldsState extends State<SshServerFormFields> {
           ),
           child: SshServerHint(switch (_core) {
             SshCore.auto => l10n.sshServerCoreAutoHint,
-            SshCore.builtin => l10n.sshServerCoreBuiltinHint,
+            SshCore.builtin => l10n.sshServerCoreBuiltinHint(appDisplayName),
             SshCore.cli => l10n.sshServerCoreCliHint,
           }, top: 0),
         ),

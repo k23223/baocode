@@ -184,8 +184,11 @@ class _ClaudeSettingsGuardDialogState
           const SizedBox(height: 12),
           Text(
             audit.suspectedSource != null
-                ? l10n.claudeSettingsGuardSourceNote(audit.suspectedSource!)
-                : l10n.claudeSettingsGuardGuidance,
+                ? l10n.claudeSettingsGuardSourceNote(
+                    appDisplayName,
+                    audit.suspectedSource!,
+                  )
+                : l10n.claudeSettingsGuardGuidance(appDisplayName),
             style: SettingsText.description.copyWith(
               color: SettingsColors.textPrimary,
             ),
@@ -203,7 +206,7 @@ class _ClaudeSettingsGuardDialogState
           if (envOverrides.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
-              l10n.claudeSettingsGuardEnvNote,
+              l10n.claudeSettingsGuardEnvNote(appDisplayName),
               style: SettingsText.description.copyWith(
                 fontSize: 11.5,
                 color: SettingsColors.textTertiary,

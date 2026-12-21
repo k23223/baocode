@@ -32,8 +32,10 @@ abstract final class AppPlatform {
   /// `--dart-define=RELAY_CLIENT=true`; the independent macOS app keeps its
   /// existing bundle-identity based detection.
   static const relayBuild = bool.fromEnvironment('RELAY_CLIENT');
-  static bool get isRelayClient =>
-      isMacOSApp || (relayBuild && (isWindows || isLinux));
+  static bool get isRelayClient => isMacOSApp || (relayBuild && isDesktop);
+
+  /// Display text only. Do not use for protocol, file or registry identifiers.
+  static String get appName => isRelayClient ? '1元中转' : 'BaoCode';
 
   /// Windows 11 (build 22000), whose window carries the system's acrylic
   /// backdrop (see win32_window.cpp). A test that targets Windows from

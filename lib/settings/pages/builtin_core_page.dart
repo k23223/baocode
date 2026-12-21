@@ -126,7 +126,7 @@ class _BuiltinCoreSettingsPageState extends State<BuiltinCoreSettingsPage> {
   }
 
   void _loadDefault() {
-    final text = defaultCoreSystemPrompt();
+    final text = defaultCoreSystemPrompt(productName: appDisplayName);
     _controller.text = text;
     _committed = text;
     final settings = _settings;
@@ -143,7 +143,9 @@ class _BuiltinCoreSettingsPageState extends State<BuiltinCoreSettingsPage> {
   }
 
   Future<void> _copyDefault() async {
-    await Clipboard.setData(ClipboardData(text: defaultCoreSystemPrompt()));
+    await Clipboard.setData(
+      ClipboardData(text: defaultCoreSystemPrompt(productName: appDisplayName)),
+    );
     if (!mounted) return;
     _copiedReset?.cancel();
     setState(() => _copied = true);
@@ -161,7 +163,9 @@ class _BuiltinCoreSettingsPageState extends State<BuiltinCoreSettingsPage> {
 
   static String _modeDetail(AppLocalizations l10n, CoreSystemPromptMode mode) =>
       switch (mode) {
-        CoreSystemPromptMode.defaultPrompt => l10n.builtinCoreModeDefaultDetail,
+        CoreSystemPromptMode.defaultPrompt => l10n.builtinCoreModeDefaultDetail(
+          appDisplayName,
+        ),
         CoreSystemPromptMode.append => l10n.builtinCoreModeAppendDetail,
         CoreSystemPromptMode.replace => l10n.builtinCoreModeReplaceDetail,
       };
@@ -172,11 +176,11 @@ class _BuiltinCoreSettingsPageState extends State<BuiltinCoreSettingsPage> {
     final current = _current;
     final mode = current.mode;
     final modeName = _modeLabel(l10n, mode);
-    final defaultPrompt = defaultCoreSystemPrompt();
+    final defaultPrompt = defaultCoreSystemPrompt(productName: appDisplayName);
 
     return SettingsPage(
       title: l10n.builtinCoreSettingsTitle,
-      description: l10n.builtinCoreSettingsDescription,
+      description: l10n.builtinCoreSettingsDescription(appDisplayName),
       children: [
         SettingsGroup(
           title: l10n.builtinCoreSystemPromptGroup,

@@ -55,7 +55,7 @@ class DataDirectoryRecoveryApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'BaoCode',
+    title: appDisplayName,
     debugShowCheckedModeBanner: false,
     theme: buildAppTheme(),
     // The display language setting is in the folder that is not there:
@@ -186,14 +186,18 @@ class _DataDirectoryRecoveryState extends State<DataDirectoryRecovery> {
     final fromEnvironment = problem.source == DataDirectorySource.environment;
     final l10n = context.l10n;
     final title = switch (problem.problem) {
-      DataDirectoryProblem.invalidPointer => l10n.dataDirSettingUnreadable,
-      DataDirectoryProblem.notWritable => l10n.dataDirCannotWrite,
-      _ => l10n.dataDirUnavailable,
+      DataDirectoryProblem.invalidPointer => l10n.dataDirSettingUnreadable(
+        appDisplayName,
+      ),
+      DataDirectoryProblem.notWritable => l10n.dataDirCannotWrite(
+        appDisplayName,
+      ),
+      _ => l10n.dataDirUnavailable(appDisplayName),
     };
     final where = fromEnvironment
         ? l10n.dataDirWhereEnv(DataDirectory.environmentVariable)
         : problem.problem == DataDirectoryProblem.invalidPointer
-        ? l10n.dataDirWhereFixPointer(problem.pointerFile)
+        ? l10n.dataDirWhereFixPointer(appDisplayName, problem.pointerFile)
         : l10n.dataDirWherePointer(problem.pointerFile);
     final error = switch (problem.problem) {
       final kind? => localizedDataDirectoryProblem(
@@ -335,10 +339,10 @@ Future<void> offerOldDataDirRemoval(
   final l10n = context.l10n;
   final choice = await showIdeDialog(
     context,
-    message: l10n.dataDirRemoveOldTitle,
+    message: l10n.dataDirRemoveOldTitle(appDisplayName),
     detail:
         '$previous\n\n'
-        '${l10n.dataDirRemoveOldDetail(service.current.path, items.join(', '))}',
+        '${l10n.dataDirRemoveOldDetail(appDisplayName, service.current.path, items.join(', '))}',
     buttons: [l10n.dataDirRemove, l10n.dataDirKeep],
     cancel: l10n.dataDirLater,
     type: IdeDialogType.question,
@@ -351,7 +355,7 @@ Future<void> offerOldDataDirRemoval(
         context,
         message: l10n.dataDirRemoveOldInUse,
         detail:
-            '$previous\n\n${l10n.dataDirRemoveOldInUseDetail(left.join(', '))}',
+            '$previous\n\n${l10n.dataDirRemoveOldInUseDetail(appDisplayName, left.join(', '))}',
         buttons: [l10n.commonOk],
         cancel: null,
       );

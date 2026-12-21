@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../ide/ide_notifications.dart';
 import '../l10n/l10n.dart';
 import '../platform/app_platform.dart';
-import 'update_manifest.dart' show relayDownloadPage, releasesUrl;
+import 'update_manifest.dart' show relayChangelogUrl, releasesUrl;
 import 'update_service.dart';
 import 'version.dart';
 
@@ -35,11 +35,10 @@ class UpdateController {
   final Future<void> Function(String path)? openFile;
 
   /// Release notes for the version offered by the updater.
-  static Uri changelogUrl(AppVersion version) => Uri.parse(
-    AppPlatform.isRelayClient
-        ? relayDownloadPage
-        : '$releasesUrl/tag/v${version.marketing}',
-  );
+  static Uri changelogUrl(AppVersion version, {String locale = 'zh'}) =>
+      AppPlatform.isRelayClient
+      ? relayChangelogUrl(locale, version: version)
+      : Uri.parse('$releasesUrl/tag/v${version.marketing}');
 
   bool _restarting = false;
 
@@ -77,7 +76,7 @@ class UpdateController {
         ? null
         : notifications.notify(
             IdeSeverity.info,
-            l10n.updateDownloading(release.version.marketing),
+            l10n.updateDownloading(appDisplayName, release.version.marketing),
           );
     final problem = await restartToUpdate();
     if (downloading != null) notifications.close(downloading);
@@ -87,7 +86,7 @@ class UpdateController {
       case ManualUpdateRequired():
         notifications.notify(
           IdeSeverity.warning,
-          l10n.updateManual(problem.reason),
+          l10n.updateManual(appDisplayName, updateSiteName, problem.reason),
           sticky: true,
           primary: [
             IdeNotificationAction(
@@ -99,7 +98,7 @@ class UpdateController {
       default:
         notifications.notify(
           IdeSeverity.error,
-          l10n.updateFailed('$problem'),
+          l10n.updateFailed(appDisplayName, '$problem'),
           sticky: true,
         );
     }
@@ -116,14 +115,16 @@ class UpdateController {
   ) {
     final release = offer.release;
     final version = release.version.marketing;
-    final hasNotes = release.manifest.notesFor(l10n.localeName) != null;
+    final hasNotes =
+        AppPlatform.isRelayClient ||
+        release.manifest.notesFor(l10n.localeName) != null;
     return notifications.notify(
       offer.mandatory ? IdeSeverity.warning : IdeSeverity.info,
       offer.mandatory
-          ? l10n.updateMandatory(version)
+          ? l10n.updateMandatory(appDisplayName, version)
           : offer.downloaded
-          ? l10n.updateReady(version)
-          : l10n.updateAvailable(version),
+          ? l10n.updateReady(appDisplayName, version)
+          : l10n.updateAvailable(appDisplayName, version),
       sticky: true,
       primary: [
         IdeNotificationAction(
@@ -139,7 +140,9 @@ class UpdateController {
         if (hasNotes)
           IdeNotificationAction(
             l10n.updateReleaseNotes,
-            () => unawaited(openUrl(changelogUrl(release.version))),
+            () => unawaited(
+              openUrl(changelogUrl(release.version, locale: l10n.localeName)),
+            ),
           ),
       ],
     );
@@ -156,11 +159,17 @@ class UpdateController {
       case UpdateFound(:final offer):
         showOffer(notifications, l10n, offer);
       case UpdateUpToDate():
-        notifications.notify(IdeSeverity.info, l10n.updateUpToDate);
+        notifications.notify(
+          IdeSeverity.info,
+          l10n.updateUpToDate(appDisplayName),
+        );
       case UpdatesDisabled():
         notifications.notify(IdeSeverity.info, l10n.updateDisabled);
       case UpdatesUnsupported():
-        notifications.notify(IdeSeverity.info, l10n.updateUnsupported);
+        notifications.notify(
+          IdeSeverity.info,
+          l10n.updateUnsupported(appDisplayName),
+        );
       case UpdateCheckFailed(:final error):
         notifications.notify(
           IdeSeverity.error,
@@ -180,7 +189,12 @@ class UpdateController {
     final openFile = this.openFile;
     return notifications.notify(
       IdeSeverity.warning,
-      l10n.updateUnfinished(version.marketing, service.current.marketing),
+      l10n.updateUnfinished(
+        appDisplayName,
+        updateSiteName,
+        version.marketing,
+        service.current.marketing,
+      ),
       sticky: true,
       primary: [
         IdeNotificationAction(
@@ -216,7 +230,7 @@ class UpdateController {
     final failures = service.failures.listen(
       (error) => notifications.notify(
         IdeSeverity.error,
-        l10n().updateFailed('$error'),
+        l10n().updateFailed(appDisplayName, '$error'),
         sticky: true,
       ),
     );

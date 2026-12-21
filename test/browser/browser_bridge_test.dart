@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:baocode/browser/browser_bridge.dart';
 import 'package:baocode/l10n/app_localizations_en.dart';
+import 'package:baocode/l10n/l10n.dart' show appDisplayName;
 import 'package:baocode/settings/pages/browser_page.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -130,7 +131,7 @@ void main() {
       ),
       (
         l10n.browserSettingsIncompatible('Microsoft Edge'),
-        l10n.browserSettingsAppOld,
+        l10n.browserSettingsAppOld(appDisplayName),
         null,
       ),
     ]);
@@ -152,7 +153,7 @@ void main() {
       BrowserSettingsPage.status(l10n, bridge),
       contains((
         l10n.browserSettingsNoFileAccess,
-        'Google Chrome: ${l10n.browserSettingsNoFileAccessDescription}',
+        'Google Chrome: ${l10n.browserSettingsNoFileAccessDescription(appDisplayName)}',
         null,
       )),
     );
@@ -265,7 +266,7 @@ void main() {
     final l10n = AppLocalizationsEn();
     final sandboxed = (
       l10n.browserSettingsSandboxed,
-      l10n.browserSettingsSandboxedDescription,
+      l10n.browserSettingsSandboxedDescription(appDisplayName),
       null,
     );
     expect(bridge.sandboxedBrowsers, isFalse);

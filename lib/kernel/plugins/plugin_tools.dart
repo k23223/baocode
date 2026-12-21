@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
+import '../../platform/app_platform.dart';
 import '../../remote/remote_location.dart' show RemoteLocation;
 import '../claude_code/claude_sdk_tools.dart';
 import '../kernel_types.dart'
@@ -87,7 +88,7 @@ abstract final class PluginTools {
       ClaudeSdkTool(
         name: list,
         description:
-            'Lists installed BaoCode agent plugins (without secret values) '
+            'Lists installed ${AppPlatform.appName} agent plugins (without secret values) '
             'along with CLI detection status. Set include_catalog to true to '
             'also list official available plugins.',
         inputSchema: _listSchema,
@@ -99,7 +100,7 @@ abstract final class PluginTools {
       ClaudeSdkTool(
         name: validate,
         description:
-            'Statically validates a local BaoCode plugin directory '
+            'Statically validates a local ${AppPlatform.appName} plugin directory '
             '(package.json, entry file, icons, dependencies, and config schema) '
             'without installing or executing it.',
         inputSchema: _validateSchema,
@@ -110,7 +111,7 @@ abstract final class PluginTools {
       ClaudeSdkTool(
         name: install,
         description:
-            'Installs a BaoCode plugin from a local directory (linked in place '
+            'Installs a ${AppPlatform.appName} plugin from a local directory (linked in place '
             'by default for development), GitHub repository, npm package, or '
             'official bundled archive. Third-party and local plugins always '
             'require interactive user approval.',
@@ -122,7 +123,8 @@ abstract final class PluginTools {
       ),
       ClaudeSdkTool(
         name: setEnabled,
-        description: 'Enables or disables an installed BaoCode plugin by id.',
+        description:
+            'Enables or disables an installed ${AppPlatform.appName} plugin by id.',
         inputSchema: _setEnabledSchema,
         summary: (input, _) {
           final id = _nonEmptyString(input['id']) ?? '';
@@ -135,7 +137,7 @@ abstract final class PluginTools {
       ClaudeSdkTool(
         name: reload,
         description:
-            'Reloads an installed BaoCode plugin by stopping its running '
+            'Reloads an installed ${AppPlatform.appName} plugin by stopping its running '
             'process and re-reading its package.json manifest without '
             'reinstalling.',
         inputSchema: _reloadSchema,
@@ -146,7 +148,7 @@ abstract final class PluginTools {
       ClaudeSdkTool(
         name: check,
         description:
-            'Runs the health check for an installed BaoCode plugin and '
+            'Runs the health check for an installed ${AppPlatform.appName} plugin and '
             'optionally refreshes its available model list.',
         inputSchema: _checkSchema,
         summary: (input, _) => _nonEmptyString(input['id']) ?? 'check',
@@ -156,7 +158,7 @@ abstract final class PluginTools {
       ClaudeSdkTool(
         name: logs,
         description:
-            'Reads the most recent host and stderr log lines for a BaoCode '
+            'Reads the most recent host and stderr log lines for a ${AppPlatform.appName} '
             'plugin (capped at 500 lines and 32 KB).',
         inputSchema: _logsSchema,
         summary: (input, _) => _nonEmptyString(input['id']) ?? 'logs',
@@ -166,7 +168,7 @@ abstract final class PluginTools {
       ClaudeSdkTool(
         name: uninstall,
         description:
-            'Uninstalls an installed BaoCode plugin. Always requires '
+            'Uninstalls an installed ${AppPlatform.appName} plugin. Always requires '
             'interactive user approval. Optionally deletes saved plugin '
             'settings and data; linked local source files are never deleted.',
         inputSchema: _uninstallSchema,

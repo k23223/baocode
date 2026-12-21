@@ -80,7 +80,7 @@ class GeneralSettingsPage extends StatelessWidget {
   static String attributionName(BuildContext context, CommitAttribution value) {
     final l10n = context.l10n;
     return switch (value) {
-      CommitAttribution.baocode => 'BaoCode',
+      CommitAttribution.baocode => appDisplayName,
       CommitAttribution.agent => l10n.generalSettingsAttributionAgent,
       CommitAttribution.none => l10n.generalSettingsAttributionNone,
     };
@@ -369,7 +369,9 @@ class GeneralSettingsPage extends StatelessWidget {
               children: [
                 SettingsRow(
                   label: l10n.generalSettingsMainWindow,
-                  description: l10n.generalSettingsMainWindowDescription,
+                  description: l10n.generalSettingsMainWindowDescription(
+                    appDisplayName,
+                  ),
                   trailing: SettingsDropdown(
                     current: mainWindowShown,
                     semanticLabel: l10n.generalSettingsMainWindowLabel(
@@ -427,7 +429,9 @@ class GeneralSettingsPage extends StatelessWidget {
                   context,
                   key: RewindFilesSetting.settingKey,
                   label: l10n.generalSettingsRewindFiles,
-                  description: l10n.generalSettingsRewindFilesDescription,
+                  description: l10n.generalSettingsRewindFilesDescription(
+                    appDisplayName,
+                  ),
                   values: {
                     RewindFilesSetting.ask.name: l10n.generalSettingsRewindAsk,
                     RewindFilesSetting.revert.name:
@@ -529,7 +533,9 @@ class GeneralSettingsPage extends StatelessWidget {
                         context,
                         key: ClaudeCore.settingKey,
                         label: l10n.generalSettingsClaudeCore,
-                        description: l10n.generalSettingsClaudeCoreDescription,
+                        description: l10n.generalSettingsClaudeCoreDescription(
+                          appDisplayName,
+                        ),
                         values: {
                           ClaudeCore.cli.name:
                               l10n.generalSettingsClaudeCoreCli,
@@ -759,6 +765,7 @@ class _ShellCommandSettingState extends State<_ShellCommandSetting> {
     return SettingsRow(
       label: l10n.generalSettingsShellCommand,
       description: l10n.generalSettingsShellCommandDescription(
+        appDisplayName,
         ShellCommand.location,
       ),
       below: [
@@ -866,8 +873,9 @@ class _ContextMenuSettingState extends State<_ContextMenuSetting> {
           ? l10n.generalSettingsContextMenuFinder
           : l10n.generalSettingsContextMenuExplorer,
       description: [
-        l10n.generalSettingsContextMenuDescription,
-        if (AppPlatform.isMacOS) l10n.generalSettingsContextMenuMacNote,
+        l10n.generalSettingsContextMenuDescription(appDisplayName),
+        if (AppPlatform.isMacOS)
+          l10n.generalSettingsContextMenuMacNote(appDisplayName),
       ].join(' '),
       below: [
         if (status != null)
@@ -893,7 +901,7 @@ class _ContextMenuSettingState extends State<_ContextMenuSetting> {
                 ? () => unawaited(
                     _run(
                       () => ContextMenu.install((
-                        agent: l10n.contextMenuOpenWith('BaoCode'),
+                        agent: l10n.contextMenuOpenWith(appDisplayName),
                         ide: l10n.contextMenuOpenWith('Fast Ide'),
                       )),
                     ),
@@ -961,7 +969,7 @@ class _ClaudePathSettingState extends State<_ClaudePathSetting> {
                 false,
               ),
               LocalClaudeFound(:final version?, downloaded: true) => (
-                l10n.claudePathInUseDownloaded(version),
+                l10n.claudePathInUseDownloaded(appDisplayName, version),
                 false,
               ),
               LocalClaudeFound(:final path, :final version?) => (

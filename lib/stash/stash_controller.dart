@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../forge/forge_accounts.dart';
 import '../platform/event_log.dart';
 import '../kernel/claude_code/claude_haiku.dart' show ClaudeHaikuCancelled;
@@ -310,7 +311,7 @@ class StashController extends ChangeNotifier {
     appEvent(
       'stash',
       'shortcut, ${shown ? 'shown' : 'hidden'}, '
-          'from ${capture.inApp ? 'BaoCode' : 'another app'}',
+          'from ${capture.inApp ? AppPlatform.appName : 'another app'}',
     );
     if (!shown) {
       unawaited(present(capture));

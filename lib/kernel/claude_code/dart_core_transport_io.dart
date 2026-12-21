@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bao_agent/bao_agent.dart';
 
+import '../../platform/app_platform.dart';
 import '../../bash_exe/bao_bash.dart';
 import '../../models/launch_environment.dart';
 import '../../network/network_proxy_io.dart';
@@ -75,6 +76,7 @@ class DartCoreTransport implements ClaudeCodeTransport {
       if (instructions != null && instructions.isNotEmpty) instructions,
     ];
     return EngineOptions(
+      productName: AppPlatform.appName,
       cwd: launch.cwd,
       resume: launch.resume,
       model: launch.model,

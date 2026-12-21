@@ -1890,11 +1890,13 @@ class _StashDetailState extends State<StashDetail> with _StashActions {
       const SizedBox(width: 6),
       Builder(
         builder: (context) => PluginPillButton(
-          label: compact ? l10n.stashImplementShort : l10n.stashImplement,
+          label: compact
+              ? l10n.stashImplementShort
+              : l10n.stashImplement(appDisplayName),
           trailingIcon: Codicons.chevronDown,
           primary: true,
           compact: true,
-          tooltip: l10n.stashImplement,
+          tooltip: l10n.stashImplement(appDisplayName),
           onTap: () {
             final anchor = anchorOf(context);
             if (anchor == null) return;
@@ -2490,7 +2492,9 @@ class _StashRow extends StatelessWidget {
                               if (!done)
                                 Builder(
                                   builder: (context) => _RowAction(
-                                    tooltip: l10n.stashImplement,
+                                    tooltip: l10n.stashImplement(
+                                      appDisplayName,
+                                    ),
                                     onTap: () {
                                       final anchor = anchorOf(context);
                                       if (anchor != null) onImplement(anchor);

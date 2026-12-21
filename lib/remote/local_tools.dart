@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:bao_remote/local.dart' show ClaudeEnvironment;
 import 'package:path/path.dart' as p;
 
+import '../platform/app_platform.dart';
 import '../ide/file_service_io.dart';
 import '../kernel/claude_code/claude_sdk_tools.dart';
 import '../kernel/kernel_types.dart';
@@ -96,7 +97,7 @@ abstract final class LocalTools {
           'computer ($thisSystem), not on $name. They have turned off '
           'acting on their computer for $name: asked to run '
           'something or copy files there, tell them they can turn it on '
-          'in BaoCode\'s Settings → SSH Servers.';
+          'in ${AppPlatform.appName}\'s Settings → SSH Servers.';
     }
     return 'The project lives on $name (${_hostSystem(host)}) over SSH; the '
         'user sits at their own computer ($thisSystem), not on $name. '

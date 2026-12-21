@@ -1174,6 +1174,7 @@ class _SessionKeeper {
 /// user's config says otherwise); a changed one is refused.
 class SshLauncher {
   SshLauncher({
+    this.productName = 'BaoCode',
     required this.ssh,
     required this.binaries,
     this.wsl = 'wsl.exe',
@@ -1205,6 +1206,7 @@ class SshLauncher {
            useDynamicForward ?? (Platform.isWindows && start == null);
 
   /// The `ssh` executable.
+  final String productName;
   final String ssh;
 
   /// The `wsl.exe` executable, for WSL distributions' hosts.
@@ -2378,7 +2380,7 @@ exit 2
       }
 
       if (state == 'BAOCODE-NEED') {
-        progress('Installing the BaoCode server on ${target.name}');
+        progress('Installing the $productName server on ${target.name}');
         final List<int>? payload;
         try {
           if (hasGzip && binaries is GzippedRemoteServerBinaries) {
@@ -2449,7 +2451,7 @@ exit 2
               prompted: prompted,
             );
           }
-          progress('Starting the BaoCode server on ${target.name}');
+          progress('Starting the $productName server on ${target.name}');
           return await _launch(target, extra);
         }
         try {
@@ -2546,7 +2548,7 @@ exit 2
         }
       }
 
-      progress('Starting the BaoCode server on ${target.name}');
+      progress('Starting the $productName server on ${target.name}');
       final Future<void> gone;
       final String transport;
       if (socksPort != null) {
@@ -2624,7 +2626,7 @@ exit 2
       );
     }
     if (!lines.contains('BAOCODE-PRESENT')) {
-      progress('Installing the BaoCode server on ${target.name}');
+      progress('Installing the $productName server on ${target.name}');
       final binary = await binaries.read(platform);
       if (binary == null) {
         throw SshConnectException(
@@ -2634,7 +2636,7 @@ exit 2
       }
       await _uploadWindows(target, extra, binary, interactive: interactive);
     }
-    progress('Starting the BaoCode server on ${target.name}');
+    progress('Starting the $productName server on ${target.name}');
     return _launchWindows(target, extra, interactive: interactive);
   }
 

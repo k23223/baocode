@@ -1083,7 +1083,7 @@ class AgentPluginsPaneState extends State<AgentPluginsPane> {
               ),
               const SizedBox(height: 14),
               Text(
-                l10n.pluginsEmptyWelcomeTitle,
+                l10n.pluginsEmptyWelcomeTitle(appDisplayName),
                 textAlign: TextAlign.center,
                 style: SettingsText.title.copyWith(fontSize: 16),
               ),
@@ -2426,7 +2426,7 @@ class _InstalledPluginDetailState extends State<_InstalledPluginDetail> {
           ),
         ],
         child: Text(
-          l10n.pluginsAccountRemoveConfirm(account.label),
+          l10n.pluginsAccountRemoveConfirm(appDisplayName, account.label),
           style: SettingsText.description,
         ),
       ),

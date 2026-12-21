@@ -439,7 +439,7 @@ Future<String> _upload(
     if (!File(file).existsSync()) throw BrowserError('No file $file.');
   }
   if (browser.fileAccess == false) {
-    throw const BrowserError(BrowserConnection.fileAccessHelp);
+    throw BrowserError(BrowserConnection.fileAccessHelp);
   }
   final target = _targetOf(step);
   if (target == null) {

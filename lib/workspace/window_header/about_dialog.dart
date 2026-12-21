@@ -32,14 +32,16 @@ class _AboutBaoCodeDialog extends StatelessWidget {
           Row(
             children: [
               Image.asset(
-                AppPlatform.isRelayClient ? aboutIconAsset : baoCodeAboutIconAsset,
+                AppPlatform.isRelayClient
+                    ? aboutIconAsset
+                    : baoCodeAboutIconAsset,
                 width: 28,
                 height: 28,
                 filterQuality: FilterQuality.medium,
               ),
               const SizedBox(width: 10),
               Text(
-                AppPlatform.isRelayClient ? '1元中转' : 'BaoCode',
+                appDisplayName,
                 style: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 15,
