@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -27,14 +27,17 @@ import {
   AcpError,
   formatAcpMcpServers,
 } from "@baocode/kernel-acp";
+import { startLocalMcpEndpoint } from "@baocode/kernel-sdk";
 import type {
   AuxiliaryPromptParams,
   CredentialSyncResult,
   ForeignBrief,
+  ForeignBriefCommand,
   KernelHostContext,
   KernelSession,
   KernelSessionContext,
   KernelTurn,
+  LocalMcpEndpoint,
   McpHttpServerConfig,
   SessionEmitter,
 } from "@baocode/kernel-sdk";
@@ -76,6 +79,7 @@ import { SwarmWatcher } from "./swarm_watcher.ts";
 import {
   AcpToolCall,
   AgyQuestionForm,
+  agyMcpCall,
   autoElicitContent,
   claudeTodos,
   claudeToolId,
@@ -201,7 +205,7 @@ const DEFAULT_BUILTIN_COMMANDS: ReadonlyArray<Record<string, unknown>> = [
 ];
 
 const SLASH_COMMAND_PATTERN =
-  /^\/([A-Za-z0-9][A-Za-z0-9:_-]*)(?:\s+([\s\S]*))?$/;
+  /^\/([A-Za-z0-9_][A-Za-z0-9_:.\-]*)(?:\s+([\s\S]*))?$/;
 
 const BRAIN_ARTIFACT_PATTERN =
   /[/\\]antigravity-cli[/\\]brain[/\\]([^/\\]+)[/\\](.+)$/;
@@ -931,87 +935,6 @@ export class ControlChannel {
   }
 }
 
-// --- Loopback MCP HTTP bridge (for SDK servers not already served by host) ---
-
-interface LocalMcpEndpoint {
-  readonly name: string;
-  readonly url: string;
-  readonly headers: ReadonlyArray<{ name: string; value: string }>;
-  close(): void;
-}
-
-function startLocalMcpEndpoint(
-  name: string,
-  handle: (
-    message: Record<string, unknown>,
-  ) => Promise<Record<string, unknown> | null>,
-): LocalMcpEndpoint {
-  const token = randomBytes(24).toString("hex");
-  const expectedPath = `/mcp/${token}`;
-  const expectedAuth = `Bearer ${token}`;
-
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(req): Promise<Response> {
-      const url = new URL(req.url);
-      if (
-        url.pathname !== expectedPath ||
-        req.headers.get("authorization") !== expectedAuth
-      ) {
-        return new Response(null, { status: 404 });
-      }
-      if (req.method === "DELETE") {
-        return new Response(null, { status: 200 });
-      }
-      if (req.method !== "POST") {
-        return new Response(null, { status: 405 });
-      }
-      let body: unknown;
-      try {
-        body = await req.json();
-      } catch {
-        return new Response(null, { status: 400 });
-      }
-      try {
-        const one = async (msg: Record<string, unknown>) => {
-          const reply = await handle(msg);
-          return msg.id === undefined || msg.id === null ? null : reply;
-        };
-        if (Array.isArray(body)) {
-          const replies: Record<string, unknown>[] = [];
-          for (const item of body) {
-            if (!isRecord(item)) continue;
-            const r = await one(item);
-            if (r !== null) replies.push(r);
-          }
-          if (replies.length === 0) return new Response(null, { status: 202 });
-          return Response.json(replies);
-        }
-        if (!isRecord(body)) return new Response(null, { status: 400 });
-        const reply = await one(body);
-        if (reply === null) return new Response(null, { status: 202 });
-        return Response.json(reply);
-      } catch {
-        return new Response(null, { status: 400 });
-      }
-    },
-  });
-
-  return {
-    name,
-    url: `http://127.0.0.1:${server.port}${expectedPath}`,
-    headers: [{ name: "Authorization", value: expectedAuth }],
-    close() {
-      try {
-        server.stop(true);
-      } catch {
-        // Ignore already-stopped server.
-      }
-    },
-  };
-}
-
 // --- ACP connection wrapper --------------------------------------------------
 
 export interface AcpExitInfo {
@@ -1245,13 +1168,49 @@ type ExtendedForeignBrief = ForeignBrief & {
   text?: string | null;
 };
 
+const BRIEF_DIR_BOUNDARY = /[\s`'",;:)\]}]/;
+
+function mentionsDirectoryPath(text: string, dir: string): boolean {
+  const trimmed = dir.replace(/[\\/]+$/, "") || dir;
+  let idx = text.indexOf(trimmed);
+  while (idx !== -1) {
+    const prev = idx > 0 ? text[idx - 1] : undefined;
+    const prevOk = prev === undefined || /[\s`'"({[:=]/.test(prev);
+    const baseEnd = idx + trimmed.length;
+    let end = baseEnd;
+    while (end < text.length && (text[end] === "/" || text[end] === "\\")) {
+      end++;
+    }
+    const consumedSlash = end > baseEnd;
+    const next = text[end];
+    let nextOk = next === undefined || BRIEF_DIR_BOUNDARY.test(next);
+    if (!nextOk && !consumedSlash && next === ".") {
+      const afterDot = text[end + 1];
+      nextOk = afterDot === undefined || BRIEF_DIR_BOUNDARY.test(afterDot);
+    }
+    if (prevOk && nextOk) {
+      return true;
+    }
+    idx = text.indexOf(trimmed, idx + 1);
+  }
+  return false;
+}
+
 function formatForeignBriefText(brief: ExtendedForeignBrief | undefined): string | null {
   if (!brief) return null;
+  const skillsDir = trimmedString(brief.skillsDirectory);
   // Prefer `brief.text` (from `ForeignBrief.of().text`). Do NOT read
   // `brief.systemPrompt`, which `PluginClaudeTransport.encodeForeignBrief`
   // populates with Claude Code's own base `launch.systemPrompt`.
   const preformatted = nonEmptyString(brief.text);
-  if (preformatted) return preformatted;
+  if (preformatted) {
+    if (!skillsDir || mentionsDirectoryPath(preformatted, skillsDir)) {
+      return preformatted;
+    }
+    return /^# Skills\b/m.test(preformatted)
+      ? `${preformatted}\nSkills directory: ${skillsDir}`
+      : `${preformatted}\n\n# Skills\nSkills directory: ${skillsDir}`;
+  }
   const files = brief.files ?? [];
   const skills = brief.skills ?? [];
   const parts: string[] = [];
@@ -1269,9 +1228,12 @@ function formatForeignBriefText(brief: ExtendedForeignBrief | undefined): string
       [
         "# Skills",
         "Skills are instructions for kinds of tasks, each in a SKILL.md file. Before taking on a task, see whether one fits it: if one does, read its file first and follow it. A \"/<name>\" the user writes is the skill of that name.",
+        ...(skillsDir ? [`Skills directory: ${skillsDir}`] : []),
         ...skills.map((s) => s.text),
       ].join("\n"),
     );
+  } else if (skillsDir) {
+    parts.push(`# Skills\nSkills directory: ${skillsDir}`);
   }
   return parts.length === 0 ? null : parts.join("\n\n");
 }
@@ -1351,6 +1313,67 @@ function diffForeignBriefNotes(
   return lines.join("\n");
 }
 
+function stripFrontmatter(raw: string): string {
+  const text = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
+  const match =
+    /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(text);
+  return match ? text.slice(match[0].length) : text;
+}
+
+function splitSlashArguments(text: string): string[] {
+  const out: string[] = [];
+  const pattern = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  for (const match of text.matchAll(pattern)) {
+    out.push(match[1] ?? match[2] ?? match[3]!);
+  }
+  return out;
+}
+
+function expandBriefCommand(
+  command: ForeignBriefCommand,
+  args: string,
+  sessionId = "",
+  allowLocalRead = true,
+): string {
+  const trimmedArgs = args.trim();
+  const baseDir = dirname(command.path);
+  let raw: string | null = null;
+  try {
+    raw = allowLocalRead ? readFileSync(command.path, "utf-8") : null;
+  } catch {
+    raw = null;
+  }
+  if (raw === null) {
+    return trimmedArgs.length > 0
+      ? `Follow the instructions in ${command.path} for /${command.name}.\n\nARGUMENTS: ${trimmedArgs}`
+      : `Follow the instructions in ${command.path} for /${command.name}.`;
+  }
+  let body = stripFrontmatter(raw);
+  if (command.pluginRoot) {
+    body = body.replaceAll("${CLAUDE_PLUGIN_ROOT}", command.pluginRoot);
+  }
+  body = body
+    .replaceAll("${CLAUDE_SKILL_DIR}", baseDir)
+    .replaceAll("${CLAUDE_SESSION_ID}", sessionId);
+  const words = splitSlashArguments(trimmedArgs);
+  const hadPlaceholder = body.includes("$ARGUMENTS") || /\$\d/.test(body);
+  body = body.replace(/\$ARGUMENTS\[(\d+)\]/g, (_, rawIdx: string) => {
+    const i = Number.parseInt(rawIdx, 10);
+    return i < words.length ? words[i]! : "";
+  });
+  body = body.replaceAll("$ARGUMENTS", trimmedArgs);
+  body = body.replace(/\$(\d+)/g, (_, rawIdx: string) => {
+    const i = Number.parseInt(rawIdx, 10) - 1;
+    return i >= 0 && i < words.length ? words[i]! : "";
+  });
+  if (!hadPlaceholder && trimmedArgs.length > 0) {
+    body = `${body}\n\nARGUMENTS: ${trimmedArgs}`;
+  }
+  return command.isSkill !== false
+    ? `Base directory for this skill: ${baseDir}\n\n${body}`
+    : body;
+}
+
 // --- Internal state classes --------------------------------------------------
 
 interface ActiveTurn {
@@ -1407,6 +1430,16 @@ interface OpenBlock {
   readonly id: string;
   text: string;
 }
+
+const HOST_REMOTE_MCP_TOOL_SUFFIXES = new Set([
+  "read",
+  "edit",
+  "write",
+  "bash",
+  "taskstop",
+  "task_stop",
+  "task-stop",
+]);
 
 class TrackedCall {
   readonly claudeId: string;
@@ -1522,6 +1555,7 @@ export class AgyTransport implements KernelSession {
   private effort: string | null;
   private sdkServers: string[];
   private hostMcpServers: McpHttpServerConfig[];
+  private readonly disablesBuiltinTools: boolean;
   private readonly localEndpoints: LocalMcpEndpoint[] = [];
   private hooks: Record<string, unknown> = {};
 
@@ -1641,6 +1675,8 @@ export class AgyTransport implements KernelSession {
       trimmedString(ctx.effort) ?? trimmedString(ctx.settings.effort);
     this.sdkServers = [...(ctx.sdkServers ?? [])];
     this.hostMcpServers = [...(ctx.mcpServers ?? [])];
+    this.disablesBuiltinTools =
+      Array.isArray(ctx.workspace?.tools) && ctx.workspace.tools.length === 0;
 
     this.kernel = new ControlChannel((msg) => this.emitStream(msg));
     AgyTransport.running.set(this.sessionId, this);
@@ -1805,7 +1841,16 @@ export class AgyTransport implements KernelSession {
   write(message: Record<string, unknown>): void {
     if (this.closed) return;
     if (isRecord(message._brief)) {
+      const beforeCommands = JSON.stringify(this.commandList);
       this.currentBrief = message._brief as unknown as ExtendedForeignBrief;
+      const afterCommands = this.commandList;
+      if (JSON.stringify(afterCommands) !== beforeCommands) {
+        this.emitStream({
+          type: "system",
+          subtype: "commands_changed",
+          commands: afterCommands,
+        });
+      }
     }
     switch (message.type) {
       case "control_request": {
@@ -2316,7 +2361,7 @@ export class AgyTransport implements KernelSession {
       "session/prompt",
       {
         sessionId: session,
-        prompt: AgyTransport.acpPrompt(content),
+        prompt: this.buildAcpPrompt(content),
       },
       { timeoutMs: 0 },
     );
@@ -2546,7 +2591,7 @@ export class AgyTransport implements KernelSession {
         "session/prompt",
         {
           sessionId: session,
-          prompt: AgyTransport.acpPrompt(content, handoff),
+          prompt: this.buildAcpPrompt(content, handoff),
         },
         { timeoutMs: 0 },
       );
@@ -2748,8 +2793,9 @@ export class AgyTransport implements KernelSession {
   static acpPrompt(
     content: ReadonlyArray<Record<string, unknown>>,
     handoff?: string | null,
+    skipSlash = false,
   ): Record<string, unknown>[] {
-    const slash = AgyTransport.slashCommandIn(content);
+    const slash = skipSlash ? null : AgyTransport.slashCommandIn(content);
     if (!slash) {
       const out: Record<string, unknown>[] = [];
       if (handoff) out.push({ type: "text", text: handoff });
@@ -4149,12 +4195,7 @@ export class AgyTransport implements KernelSession {
         this.localEndpoints.push(endpoint);
         existingLocal.set(name, endpoint);
       }
-      out.push({
-        type: "http",
-        name: endpoint.name,
-        url: endpoint.url,
-        headers: endpoint.headers,
-      });
+      out.push(...formatAcpMcpServers([endpoint]));
     }
     return out;
   }
@@ -4342,15 +4383,48 @@ export class AgyTransport implements KernelSession {
     this.tell(call);
     const allowed = await this.allows(call);
     if (!allowed) return selected(reject);
-    if (call.edits && !call.preHooked && !this.isBrainArtifact(call)) {
+    if (
+      call.edits &&
+      !call.preHooked &&
+      !this.isBrainArtifact(call) &&
+      !this.isHostRemoteMcpCall(call)
+    ) {
       call.preHooked = true;
       await this.runHook("PreToolUse", call);
     }
     return selected(allow);
   }
 
+  private isHostRemoteMcpCall(call: TrackedCall): boolean {
+    if (
+      !this.disablesBuiltinTools ||
+      !this.hostMcpServers.some((s) => s.name === "remote")
+    ) {
+      return false;
+    }
+    const raw = call.acp.name;
+    if (raw && raw.startsWith("mcp_remote_") && !raw.startsWith("mcp__")) {
+      return HOST_REMOTE_MCP_TOOL_SUFFIXES.has(
+        raw.slice("mcp_remote_".length).toLowerCase(),
+      );
+    }
+    if (
+      raw?.startsWith("mcp__remote__") ||
+      call.name.startsWith("mcp__remote__")
+    ) {
+      return true;
+    }
+    if (call.name.startsWith("mcp_remote_")) {
+      return HOST_REMOTE_MCP_TOOL_SUFFIXES.has(
+        call.name.slice("mcp_remote_".length).toLowerCase(),
+      );
+    }
+    return agyMcpCall(call.acp)?.server === "remote";
+  }
+
   private async allows(call: TrackedCall): Promise<boolean> {
     const input = call.input;
+    if (this.isHostRemoteMcpCall(call)) return true;
     if (call.edits && this.isBrainArtifact(call)) return true;
     if (call.edits && this.isAutoMemory(call)) return true;
     if (this.approvesAll) return true;
@@ -4394,8 +4468,20 @@ export class AgyTransport implements KernelSession {
         destination: "session",
       });
     }
+    // If `translator.ts` speculatively matched `mcp_remote_` for an unlisted
+    // sibling server (e.g. `remote_staging`), preserve the raw `mcp_remote_*`
+    // name so the host's `mcp__remote__*` auto-approve cannot bypass it.
+    const approvalToolName =
+      call.acp.name &&
+      call.acp.name.startsWith("mcp_remote_") &&
+      !call.acp.name.startsWith("mcp__") &&
+      call.name.startsWith("mcp__remote__") &&
+      !this.isHostRemoteMcpCall(call) &&
+      this.disablesBuiltinTools
+        ? call.acp.name
+        : call.name;
     const answer = await this.canUseTool({
-      tool_name: call.name,
+      tool_name: approvalToolName,
       input,
       tool_use_id: call.claudeId,
       permission_suggestions: suggestions,
@@ -4407,7 +4493,11 @@ export class AgyTransport implements KernelSession {
         tool_use_id: call.claudeId,
         tool_name: call.name,
       });
-      if (call.edits && !this.isBrainArtifact(call)) {
+      if (
+        call.edits &&
+        !this.isBrainArtifact(call) &&
+        !this.isHostRemoteMcpCall(call)
+      ) {
         await this.runHook("PermissionDenied", call);
       }
       return false;
@@ -4807,6 +4897,53 @@ export class AgyTransport implements KernelSession {
     if (thought !== null) turn.thought += thought;
   }
 
+  private builtinCommandNames(): Set<string> {
+    const base =
+      this.commands.length > 0
+        ? this.commands
+        : AgyTransport.cachedCommands.length > 0
+          ? AgyTransport.cachedCommands
+          : DEFAULT_BUILTIN_COMMANDS;
+    const names = new Set<string>();
+    for (const command of base) {
+      const rawName = String(command.name ?? "").trim();
+      const name = (rawName.startsWith("/") ? rawName.slice(1) : rawName).toLowerCase();
+      if (name) names.add(name);
+    }
+    return names;
+  }
+
+  private resolveBriefCommand(name: string): ForeignBriefCommand | null {
+    if (this.ownPrompt) return null;
+    if (this.builtinCommandNames().has(name)) return null;
+    const brief = this.currentBrief ?? this.toldBrief;
+    if (!brief || !Array.isArray(brief.commands)) return null;
+    for (const command of brief.commands) {
+      if (command.name.trim().toLowerCase() === name) return command;
+    }
+    return null;
+  }
+
+  private buildAcpPrompt(content: ReadonlyArray<Record<string, unknown>>, handoff?: string | null) {
+    const expanded = this.expandSlashContent(content);
+    return AgyTransport.acpPrompt(expanded, handoff, expanded !== content);
+  }
+
+  private expandSlashContent(
+    content: ReadonlyArray<Record<string, unknown>>,
+  ): ReadonlyArray<Record<string, unknown>> {
+    const slash = AgyTransport.slashCommandIn(content);
+    if (!slash) return content;
+    const command = this.resolveBriefCommand(slash.name);
+    if (!command) return content;
+    const allowLocalRead =
+      !this.disablesBuiltinTools || !this.hostMcpServers.some((s) => s.name === "remote");
+    const expanded = expandBriefCommand(command, slash.args, this.sessionId, allowLocalRead);
+    return content.map((block, i) =>
+      i === slash.index ? { ...block, text: expanded } : block,
+    );
+  }
+
   private get commandList(): Record<string, unknown>[] {
     const base =
       this.commands.length > 0
@@ -4832,20 +4969,34 @@ export class AgyTransport implements KernelSession {
         argumentHint: hint,
       });
     }
-    const brief = this.toldBrief ?? this.currentBrief;
+    const brief = this.currentBrief ?? this.toldBrief;
     if (brief && !this.ownPrompt) {
-      for (const skill of brief.skills ?? []) {
-        const name = skill.name.trim();
-        if (!name || seen.has(name)) continue;
-        seen.add(name);
-        out.push({
-          name,
-          description:
-            trimmedString(skill.description) ??
-            AgyTransport.skillDescription(skill.name, skill.text),
-          builtin: false,
-          argumentHint: "",
-        });
+      if (Array.isArray(brief.commands)) {
+        for (const command of brief.commands) {
+          const name = command.name.trim();
+          if (!name || seen.has(name)) continue;
+          seen.add(name);
+          out.push({
+            name,
+            description: trimmedString(command.description) ?? "",
+            builtin: false,
+            argumentHint: trimmedString(command.argumentHint) ?? "",
+          });
+        }
+      } else {
+        for (const skill of brief.skills ?? []) {
+          const name = skill.name.trim();
+          if (!name || seen.has(name)) continue;
+          seen.add(name);
+          out.push({
+            name,
+            description:
+              trimmedString(skill.description) ??
+              AgyTransport.skillDescription(skill.name, skill.text),
+            builtin: false,
+            argumentHint: "",
+          });
+        }
       }
     }
     return out;
@@ -5322,7 +5473,11 @@ export class AgyTransport implements KernelSession {
       }
     }
 
-    if (call.edits && !params.isBrainArtifact) {
+    if (
+      call.edits &&
+      !params.isBrainArtifact &&
+      !this.isHostRemoteMcpCall(call)
+    ) {
       void this.runHook(
         call.acp.failed ? "PostToolUseFailure" : "PostToolUse",
         call,
@@ -5533,7 +5688,7 @@ export class AgyTransport implements KernelSession {
     this.dropConnection();
     this.kernel.failAll("Antigravity stopped");
     for (const endpoint of this.localEndpoints) {
-      endpoint.close();
+      void endpoint.close();
     }
     this.localEndpoints.length = 0;
     for (const d of this.queuedTurnDone.values()) {

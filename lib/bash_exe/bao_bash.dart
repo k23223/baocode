@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'package:bao_agent/bao_agent.dart' show Shell;
+import 'package:bao_remote/protocol.dart' show BaoBashInstall, BaoBashRelease;
 
 import '../tips/feature_tip.dart' show TipStorage;
 import '../update/update_manifest.dart' show releasesUrl;

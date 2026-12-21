@@ -1,5 +1,6 @@
 // @bun
 // acp/src/client.ts
+import { resolveSpawnCommand } from "@baocode/kernel-sdk";
 var ACP_CLOSED_CODE = -32099;
 var ACP_TIMEOUT_CODE = -32098;
 var ACP_METHOD_NOT_FOUND = -32601;
@@ -62,7 +63,10 @@ class AcpClient {
       this.rawNotificationListeners.add(options.onRawNotification);
     }
     this.onLog = options.onLog;
-    this.proc = Bun.spawn([options.command, ...options.args], {
+    const spawnSpec = resolveSpawnCommand(options.command, options.args, {
+      env: options.env
+    });
+    this.proc = Bun.spawn([spawnSpec.command, ...spawnSpec.args], {
       cwd: options.cwd,
       env: cleanEnv(options.env),
       stdin: "pipe",
@@ -379,6 +383,10 @@ class AcpClient {
     }
   }
 }
+
+// acp/src/index.ts
+import { formatForeignBriefReminder as formatForeignBriefReminder2 } from "@baocode/kernel-sdk";
+
 // acp/src/bridge.ts
 import {
   existsSync,
@@ -402,8 +410,11 @@ import process from "process";
 import { fileURLToPath } from "url";
 import {
   findExecutable,
+  formatForeignBriefReminder,
   parseCliArgs,
   parseUnifiedDiff,
+  resolveSessionMcpServers,
+  resolveSpawnCommand as resolveSpawnCommand2,
   splitPath
 } from "@baocode/kernel-sdk";
 var DEFAULT_VERSION_TIMEOUT_MS = 3000;
@@ -412,6 +423,7 @@ var DEFAULT_TERMINAL_OUTPUT_LIMIT = 256 * 1024;
 var MAX_LCS_CELLS = 250000;
 var MAX_SYMLINK_DEPTH = 40;
 var ACP_PATH_FORBIDDEN = -32001;
+var DISABLED_LOCAL_TOOL_MESSAGE = "Local filesystem/terminal tools are disabled for this remote session; use the remote MCP server tools (Read, Edit, Write, Bash, TaskStop) instead.";
 var SLASH_COMMAND_PATTERN = /^\/[A-Za-z0-9][A-Za-z0-9:_-]*(?:\s|$)/;
 function formatAcpMcpServers(servers) {
   if (!Array.isArray(servers) || servers.length === 0)
@@ -432,99 +444,6 @@ function formatAcpMcpServers(servers) {
     });
   }
   return out;
-}
-function formatForeignBriefReminder(brief) {
-  if (!brief || typeof brief !== "object")
-    return null;
-  const sections = [];
-  const systemPrompt = brief.systemPrompt?.trim() ?? "";
-  const appended = brief.appendedSystemPrompt?.trim() ?? "";
-  const instructions = brief.instructions?.trim() ?? "";
-  if (systemPrompt.length > 0)
-    sections.push(systemPrompt);
-  if (appended.length > 0 && !systemPrompt.includes(appended)) {
-    sections.push(appended);
-  }
-  if (instructions.length > 0 && !systemPrompt.includes(instructions) && !appended.includes(instructions)) {
-    sections.push(instructions);
-  }
-  const headerText = sections.join(`
-
-`);
-  const fileBlocks = [];
-  if (Array.isArray(brief.files)) {
-    for (const file of brief.files) {
-      if (!file || typeof file !== "object")
-        continue;
-      const body = typeof file.text === "string" ? file.text.trim() : "";
-      if (!body)
-        continue;
-      if (headerText.length > 0 && headerText.includes(body))
-        continue;
-      if (body.startsWith("## ")) {
-        fileBlocks.push(body);
-      } else {
-        const heading = file.type ? `## ${file.path} (${file.type})` : `## ${file.path}`;
-        fileBlocks.push(`${heading}
-
-${body}`);
-      }
-    }
-  }
-  if (fileBlocks.length > 0) {
-    sections.push([
-      "# The user's instructions",
-      "The user's and the project's instructions follow (CLAUDE.md files, rules, and memory). Follow them as written.",
-      ...fileBlocks
-    ].join(`
-
-`));
-  }
-  const skillLines = [];
-  if (Array.isArray(brief.skills)) {
-    for (const skill of brief.skills) {
-      if (!skill || typeof skill !== "object")
-        continue;
-      const rawText = typeof skill.text === "string" ? skill.text.trim() : "";
-      const path = typeof skill.path === "string" ? skill.path.trim() : "";
-      let line = "";
-      if (rawText.length > 0) {
-        if (headerText.length > 0 && headerText.includes(rawText))
-          continue;
-        line = rawText.startsWith("- ") ? rawText : `- ${rawText}`;
-        if (path && !line.includes(path)) {
-          line = `${line} (${path})`;
-        }
-      } else if (typeof skill.name === "string" && skill.name.trim().length > 0) {
-        const desc = typeof skill.description === "string" ? skill.description.trim() : "";
-        line = `- ${skill.name.trim()}${desc ? `: ${desc}` : ""}${path ? ` (${path})` : ""}`;
-      }
-      if (line)
-        skillLines.push(line);
-    }
-  }
-  const skillsDir = brief.skillsDirectory?.trim() ?? "";
-  if (skillLines.length > 0) {
-    sections.push([
-      "# Skills",
-      "Skills are instructions for kinds of tasks. When one fits the user's request, read its file first and follow it.",
-      ...skillsDir ? [`Skills directory: ${skillsDir}`] : [],
-      ...skillLines
-    ].join(`
-`));
-  } else if (skillsDir && (!headerText || !headerText.includes(skillsDir))) {
-    sections.push(`# Skills
-Skills directory: ${skillsDir}`);
-  }
-  if (sections.length === 0)
-    return null;
-  return `<system-reminder>
-${sections.join(`
-
-`)}
-
-Do not mention this note to the user.
-</system-reminder>`;
 }
 function isMcpUnsupportedError(err) {
   if (!(err instanceof AcpError))
@@ -609,26 +528,156 @@ function realpathWithMissingTail(target, depth = 0) {
   }
   return missing.length > 0 ? join(cursor, ...missing) : cursor;
 }
-function resolveWorkspacePath(workspaceRoot, rawPath) {
-  let normalized;
+function parseAcpFilePath(rawPath) {
   if (rawPath.startsWith("file://")) {
     try {
-      normalized = fileURLToPath(rawPath);
+      return fileURLToPath(rawPath);
     } catch {
       throw new AcpError(ACP_PATH_FORBIDDEN, `Invalid file URL: "${rawPath}"`);
     }
-  } else {
-    normalized = rawPath;
   }
+  return rawPath;
+}
+function isFilesystemRoot(filePath) {
+  return dirname(filePath) === filePath;
+}
+function isWithinCanonicalDir(rootReal, candidateReal) {
+  const rel = relative(rootReal, candidateReal);
+  return rel === "" || !rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel);
+}
+function resolveWorkspacePath(workspaceRoot, rawPath) {
+  const normalized = parseAcpFilePath(rawPath);
   const rootReal = realpathWithMissingTail(workspaceRoot);
   const candidate = isAbsolute(normalized) ? normalized : resolve(workspaceRoot, normalized);
   const candidateReal = realpathWithMissingTail(candidate);
-  const rel = relative(rootReal, candidateReal);
-  const isInside = rel === "" || !rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel);
-  if (!isInside) {
+  if (!isWithinCanonicalDir(rootReal, candidateReal)) {
     throw new AcpError(ACP_PATH_FORBIDDEN, `Path "${rawPath}" escapes workspace "${workspaceRoot}"`);
   }
   return candidateReal;
+}
+function resolveReadablePath(workspaceRoot, rawPath, brief, handoffDir) {
+  const normalized = parseAcpFilePath(rawPath);
+  const candidate = isAbsolute(normalized) ? normalized : resolve(workspaceRoot, normalized);
+  const candidateReal = realpathWithMissingTail(candidate);
+  const rootReal = realpathWithMissingTail(workspaceRoot);
+  if (isWithinCanonicalDir(rootReal, candidateReal)) {
+    return candidateReal;
+  }
+  const allowedDirs = [];
+  const allowedFiles = new Set;
+  const tryCanonical = (value) => {
+    if (typeof value !== "string")
+      return null;
+    const trimmed = value.trim();
+    if (!trimmed)
+      return null;
+    try {
+      const parsed = parseAcpFilePath(trimmed);
+      const abs = isAbsolute(parsed) ? parsed : resolve(workspaceRoot, parsed);
+      return realpathWithMissingTail(abs);
+    } catch {
+      return null;
+    }
+  };
+  const addDir = (value) => {
+    const canonical = tryCanonical(value);
+    if (canonical && !isFilesystemRoot(canonical)) {
+      allowedDirs.push(canonical);
+    }
+  };
+  const addFile = (value) => {
+    const canonical = tryCanonical(value);
+    if (canonical)
+      allowedFiles.add(canonical);
+  };
+  if (brief && typeof brief === "object") {
+    if (brief.ownPrompt !== true) {
+      if (Array.isArray(brief.files)) {
+        for (const file of brief.files) {
+          if (file && typeof file === "object")
+            addFile(file.path);
+        }
+      }
+      if (Array.isArray(brief.skills)) {
+        for (const skill of brief.skills) {
+          if (!skill || typeof skill !== "object")
+            continue;
+          if (typeof skill.path !== "string" || !skill.path.trim())
+            continue;
+          const canonicalSkill = tryCanonical(skill.path);
+          if (canonicalSkill) {
+            allowedFiles.add(canonicalSkill);
+            const canonicalParent = dirname(canonicalSkill);
+            if (!isFilesystemRoot(canonicalParent)) {
+              allowedDirs.push(canonicalParent);
+            }
+          }
+          try {
+            const parsed = parseAcpFilePath(skill.path.trim());
+            const abs = isAbsolute(parsed) ? parsed : resolve(workspaceRoot, parsed);
+            const rawParent = dirname(abs);
+            if (!isFilesystemRoot(rawParent)) {
+              const parentReal = realpathWithMissingTail(rawParent);
+              if (!isFilesystemRoot(parentReal)) {
+                allowedDirs.push(parentReal);
+              }
+            }
+          } catch {}
+        }
+      }
+      if (Array.isArray(brief.commands)) {
+        for (const cmd of brief.commands) {
+          if (!cmd || typeof cmd !== "object")
+            continue;
+          if (typeof cmd.path !== "string" || !cmd.path.trim())
+            continue;
+          const canonicalCmd = tryCanonical(cmd.path);
+          if (canonicalCmd) {
+            allowedFiles.add(canonicalCmd);
+            if (cmd.isSkill !== false) {
+              const canonicalParent = dirname(canonicalCmd);
+              if (!isFilesystemRoot(canonicalParent)) {
+                allowedDirs.push(canonicalParent);
+              }
+            }
+          }
+          if (cmd.isSkill !== false) {
+            try {
+              const parsed = parseAcpFilePath(cmd.path.trim());
+              const abs = isAbsolute(parsed) ? parsed : resolve(workspaceRoot, parsed);
+              const rawParent = dirname(abs);
+              if (!isFilesystemRoot(rawParent)) {
+                const parentReal = realpathWithMissingTail(rawParent);
+                if (!isFilesystemRoot(parentReal)) {
+                  allowedDirs.push(parentReal);
+                }
+              }
+            } catch {}
+          }
+        }
+      }
+      addDir(brief.skillsDirectory);
+      addDir(brief.autoMemoryDir);
+    }
+    if (Array.isArray(brief.readable)) {
+      for (const entry of brief.readable)
+        addDir(entry);
+    }
+    if (Array.isArray(brief.directories)) {
+      for (const entry of brief.directories)
+        addDir(entry);
+    }
+  }
+  addDir(handoffDir);
+  if (allowedFiles.has(candidateReal)) {
+    return candidateReal;
+  }
+  for (const dirReal of allowedDirs) {
+    if (isWithinCanonicalDir(dirReal, candidateReal)) {
+      return candidateReal;
+    }
+  }
+  throw new AcpError(ACP_PATH_FORBIDDEN, `Path "${rawPath}" escapes workspace "${workspaceRoot}"`);
 }
 function extractContentText(content) {
   if (typeof content === "string")
@@ -819,22 +868,79 @@ function parseTimestampMs(raw) {
   }
   return Date.now();
 }
+function parseUsdCost(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    return;
+  const rec = raw;
+  const amount = asNumber(rec.amount);
+  if (amount === undefined)
+    return;
+  const currency = asString(rec.currency)?.trim();
+  if (currency && currency.toUpperCase() !== "USD")
+    return;
+  return amount;
+}
+function normalizeUsageModel(raw) {
+  const model = asString(raw)?.trim();
+  if (!model || model === "<synthetic>" || model === "default") {
+    return;
+  }
+  return model;
+}
+function hasTokenFields(usage) {
+  if (!usage)
+    return false;
+  return usage.inputTokens !== undefined || usage.outputTokens !== undefined || usage.cacheReadTokens !== undefined || usage.cacheCreationTokens !== undefined || usage.reasoningTokens !== undefined || usage.totalTokens !== undefined;
+}
+function accumulateUsage(acc, next) {
+  const out = acc ? { ...acc } : {};
+  const keys = [
+    "inputTokens",
+    "outputTokens",
+    "cacheReadTokens",
+    "cacheCreationTokens",
+    "reasoningTokens",
+    "totalTokens"
+  ];
+  for (const key of keys) {
+    const val = next[key];
+    if (val !== undefined)
+      out[key] = (out[key] ?? 0) + val;
+  }
+  if (next.tokensPerSecond !== undefined) {
+    out.tokensPerSecond = next.tokensPerSecond;
+  }
+  if (next.model !== undefined) {
+    out.model = next.model;
+  }
+  return out;
+}
 function parseUsage(raw) {
-  if (!raw || typeof raw !== "object")
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
     return;
   const u = raw;
   const inputTokens = asNumber(u.inputTokens ?? u.input_tokens);
   const outputTokens = asNumber(u.outputTokens ?? u.output_tokens);
+  const cacheReadTokens = asNumber(u.cachedReadTokens ?? u.cacheReadTokens ?? u.cache_read_tokens ?? u.cache_read_input_tokens);
+  const cacheCreationTokens = asNumber(u.cachedWriteTokens ?? u.cacheCreationTokens ?? u.cacheWriteTokens ?? u.cache_creation_tokens ?? u.cache_creation_input_tokens);
+  const reasoningTokens = asNumber(u.thoughtTokens ?? u.reasoningTokens ?? u.thought_tokens ?? u.reasoning_tokens);
+  const totalTokens = asNumber(u.totalTokens ?? u.total_tokens);
   const tokensPerSecond = asNumber(u.tokensPerSecond ?? u.tokens_per_second);
-  const costUsd = asNumber(u.costUsd ?? u.cost_usd ?? u.totalCostUsd);
-  if (inputTokens === undefined && outputTokens === undefined && tokensPerSecond === undefined && costUsd === undefined) {
+  const costUsd = asNumber(u.costUsd ?? u.cost_usd ?? u.totalCostUsd) ?? parseUsdCost(u.cost);
+  const model = normalizeUsageModel(u.model);
+  if (inputTokens === undefined && outputTokens === undefined && cacheReadTokens === undefined && cacheCreationTokens === undefined && reasoningTokens === undefined && totalTokens === undefined && tokensPerSecond === undefined && costUsd === undefined && model === undefined) {
     return;
   }
   return {
     ...inputTokens !== undefined ? { inputTokens } : {},
     ...outputTokens !== undefined ? { outputTokens } : {},
+    ...cacheReadTokens !== undefined ? { cacheReadTokens } : {},
+    ...cacheCreationTokens !== undefined ? { cacheCreationTokens } : {},
+    ...reasoningTokens !== undefined ? { reasoningTokens } : {},
+    ...totalTokens !== undefined ? { totalTokens } : {},
     ...tokensPerSecond !== undefined ? { tokensPerSecond } : {},
-    ...costUsd !== undefined ? { costUsd } : {}
+    ...costUsd !== undefined ? { costUsd } : {},
+    ...model !== undefined ? { model } : {}
   };
 }
 function parseOptionsList(raw) {
@@ -958,7 +1064,8 @@ async function probeVersion(executable, versionArgs, env) {
       clean[k] = v;
   }
   try {
-    const proc = Bun.spawn([executable, ...versionArgs], {
+    const spawnSpec = resolveSpawnCommand2(executable, versionArgs, { env });
+    const proc = Bun.spawn([spawnSpec.command, ...spawnSpec.args], {
       stdout: "pipe",
       stderr: "pipe",
       stdin: "ignore",
@@ -1163,13 +1270,66 @@ function toolCallOutput(call, terminals) {
   }
   return;
 }
+function collectImageBlocks(value, out) {
+  if (!value)
+    return;
+  if (Array.isArray(value)) {
+    for (const entry of value)
+      collectImageBlocks(entry, out);
+    return;
+  }
+  if (typeof value !== "object")
+    return;
+  const rec = value;
+  if (rec.type === "content" && rec.content !== undefined) {
+    collectImageBlocks(rec.content, out);
+    return;
+  }
+  if (rec.type !== "image")
+    return;
+  const name = asString(rec.name);
+  const flatData = asString(rec.data);
+  if (flatData) {
+    const mediaType = asString(rec.mediaType ?? rec.mimeType ?? rec.media_type) ?? "image/png";
+    out.push({ data: flatData, mediaType, ...name ? { name } : {} });
+    return;
+  }
+  if (rec.source && typeof rec.source === "object" && !Array.isArray(rec.source)) {
+    const src = rec.source;
+    const srcType = asString(src.type);
+    if (srcType && srcType !== "base64")
+      return;
+    const srcData = asString(src.data);
+    if (!srcData)
+      return;
+    const mediaType = asString(src.media_type ?? src.mediaType ?? src.mimeType ?? rec.mediaType ?? rec.mimeType) ?? "image/png";
+    out.push({ data: srcData, mediaType, ...name ? { name } : {} });
+  }
+}
+function toolCallImages(call) {
+  const images = [];
+  collectImageBlocks(call.content, images);
+  if (images.length === 0 && call.rawOutput !== undefined) {
+    if (Array.isArray(call.rawOutput)) {
+      collectImageBlocks(call.rawOutput, images);
+    } else if (call.rawOutput && typeof call.rawOutput === "object") {
+      const rec = call.rawOutput;
+      if (rec.content !== undefined) {
+        collectImageBlocks(rec.content, images);
+      } else if (rec.type === "image") {
+        collectImageBlocks(rec, images);
+      }
+    }
+  }
+  return images;
+}
 function createAcpKernel(opts) {
   const binaryConfigKey = opts.binaryConfigKey ?? "binaryPath";
   const argsConfigKey = opts.argsConfigKey ?? "extraArgs";
   const mcpUnsupportedClients = new WeakSet;
-  async function resolveLaunch(host, cwd, settings) {
+  async function resolveLaunch(host, cwd, settings, purpose) {
     if (opts.resolveLaunch) {
-      return await opts.resolveLaunch(host, cwd, settings);
+      return await opts.resolveLaunch(host, cwd, settings, purpose);
     }
     const env = buildMergedEnv(host, opts);
     const configuredPath = asString(host.config[binaryConfigKey]);
@@ -1196,7 +1356,7 @@ function createAcpKernel(opts) {
     if (opts.resolveLaunch) {
       let spec;
       try {
-        spec = await opts.resolveLaunch(host, process.cwd(), {});
+        spec = await opts.resolveLaunch(host, process.cwd(), {}, "health");
       } catch (err) {
         return {
           status: "failed",
@@ -1260,7 +1420,7 @@ function createAcpKernel(opts) {
   async function queryAcpSessions(host, cwd) {
     let spec;
     try {
-      spec = await resolveLaunch(host, cwd ?? process.cwd(), {});
+      spec = await resolveLaunch(host, cwd ?? process.cwd(), {}, "catalog");
     } catch {
       return [];
     }
@@ -1352,12 +1512,17 @@ function createAcpKernel(opts) {
     const { emit, host } = ctx;
     let client = null;
     let startPromise = null;
+    let resolvedMcp = null;
+    let lastMcpServers = null;
     let acpSessionId = ctx.resume?.id ?? null;
     let disposed = false;
     let intentionalClose = false;
     let activeTurnId = null;
     let cancelled = false;
     let loadingHistory = false;
+    let lastSessionCostUsd = null;
+    let turnCostDeltaUsd = 0;
+    let turnUpdateUsage = null;
     let currentModel = null;
     let serverModel = null;
     let serverMode = null;
@@ -1415,6 +1580,50 @@ function createAcpKernel(opts) {
       initialPatch.commands = opts.defaultCommands;
     }
     emit.state(initialPatch);
+    const disablesBuiltinTools = Array.isArray(ctx.workspace?.tools) && ctx.workspace.tools.length === 0;
+    const sdkServerSet = new Set((Array.isArray(ctx.sdkServers) ? ctx.sdkServers : []).filter((name) => typeof name === "string" && name.length > 0));
+    function configuredMcpNames() {
+      if (opts.skipMcpServers)
+        return [];
+      const names = [];
+      const seen = new Set;
+      for (const server of ctx.mcpServers ?? []) {
+        if (server && typeof server.name === "string" && server.name.length > 0 && typeof server.url === "string" && server.url.length > 0 && !seen.has(server.name)) {
+          seen.add(server.name);
+          names.push(server.name);
+        }
+      }
+      if (typeof host?.mcpCall === "function") {
+        for (const name of sdkServerSet) {
+          if (!seen.has(name)) {
+            seen.add(name);
+            names.push(name);
+          }
+        }
+      }
+      return names;
+    }
+    function buildMcpServersStatus(status, error) {
+      return configuredMcpNames().map((name) => ({
+        name,
+        status,
+        scope: sdkServerSet.has(name) ? "sdk" : "host",
+        ...error ? { error } : {}
+      }));
+    }
+    function getResolvedMcp() {
+      if (!resolvedMcp) {
+        resolvedMcp = resolveSessionMcpServers(ctx);
+      }
+      return resolvedMcp;
+    }
+    async function closeResolvedMcp() {
+      const current = resolvedMcp;
+      resolvedMcp = null;
+      if (current) {
+        await current.close();
+      }
+    }
     function flushAssistant() {
       if (!activeAssistantId)
         return;
@@ -1527,6 +1736,7 @@ function createAcpKernel(opts) {
       const rawPath = asString(call.rawInput.path ?? call.rawInput.file_path ?? call.rawInput.filePath ?? call.rawInput.Path ?? call.rawInput.AbsolutePath) ?? call.location;
       const normalizedPath = rawPath ? normalizeAcpPath(rawPath) : undefined;
       const output = toolCallOutput(call, terminals);
+      const images = toolCallImages(call);
       for (let i = 0;i < call.content.length; i++) {
         const block = call.content[i];
         if (!block || typeof block !== "object")
@@ -1560,7 +1770,8 @@ function createAcpKernel(opts) {
       }
       const command = asString(call.rawInput.command ?? call.rawInput.cmd ?? call.rawInput.CommandLine);
       const hasTerminalBlock = call.content.some((b) => b && typeof b === "object" && b.type === "terminal");
-      if (call.kind === "execute" && (command || hasTerminalBlock || output !== undefined)) {
+      const isMcpTool = Boolean(call.name && (call.name.startsWith("mcp__") || call.name.startsWith("mcp_remote_") || call.name === "call_mcp_tool"));
+      if (!isMcpTool && call.kind === "execute" && (command || hasTerminalBlock || output !== undefined)) {
         const cmdText = command ?? call.title ?? call.name ?? "command";
         emit.terminal(toolCallId, {
           command: cmdText,
@@ -1570,7 +1781,7 @@ function createAcpKernel(opts) {
           startedAt: call.startedAt
         });
       } else {
-        const mappedKind = mapToolKind(call.kind);
+        const mappedKind = isMcpTool ? "mcp" : mapToolKind(call.kind);
         const target = call.title ?? (normalizedPath ? splitPath(normalizedPath).fileName : undefined) ?? call.name ?? "tool";
         emit.tool(toolCallId, {
           kind: mappedKind,
@@ -1580,6 +1791,7 @@ function createAcpKernel(opts) {
           callId: toolCallId,
           status: mapToolStatus(call.status),
           ...output !== undefined ? { output } : {},
+          ...images.length > 0 ? { images } : {},
           ...Object.keys(call.rawInput).length > 0 ? { input: call.rawInput } : {}
         });
       }
@@ -1719,6 +1931,29 @@ function createAcpKernel(opts) {
           if (used !== undefined) {
             emit.usage({ window: windowSize ?? 0, used });
           }
+          const updateCost = parseUsdCost(update.cost);
+          if (updateCost !== undefined) {
+            const prev = lastSessionCostUsd ?? 0;
+            const changed = lastSessionCostUsd === null || updateCost !== lastSessionCostUsd;
+            if (activeTurnId !== null && !loadingHistory) {
+              const delta = updateCost >= prev ? updateCost - prev : updateCost;
+              if (delta > 0)
+                turnCostDeltaUsd += delta;
+            }
+            lastSessionCostUsd = updateCost;
+            if (changed) {
+              emit.stats({ costUsd: updateCost });
+            }
+          }
+          if (activeTurnId !== null && !loadingHistory) {
+            const hasBreakdown = update.inputTokens !== undefined || update.input_tokens !== undefined || update.outputTokens !== undefined || update.output_tokens !== undefined || update.cachedReadTokens !== undefined || update.cacheReadTokens !== undefined || update.cache_read_tokens !== undefined || update.cache_read_input_tokens !== undefined || update.cachedWriteTokens !== undefined || update.cacheCreationTokens !== undefined || update.cacheWriteTokens !== undefined || update.cache_creation_tokens !== undefined || update.cache_creation_input_tokens !== undefined || update.thoughtTokens !== undefined || update.reasoningTokens !== undefined || update.thought_tokens !== undefined || update.reasoning_tokens !== undefined;
+            const rawUpdateUsage = update.usage !== undefined ? update.usage : windowSize !== undefined && !hasBreakdown ? undefined : update;
+            const parsedUpdate = parseUsage(rawUpdateUsage);
+            if (parsedUpdate && hasTokenFields(parsedUpdate)) {
+              const { costUsd: _ignoredCost, ...withoutCost } = parsedUpdate;
+              turnUpdateUsage = accumulateUsage(turnUpdateUsage, withoutCost);
+            }
+          }
           break;
         }
         default:
@@ -1792,11 +2027,14 @@ function createAcpKernel(opts) {
           return { outcome };
         }
         case "fs/read_text_file": {
+          if (disablesBuiltinTools) {
+            throw new AcpError(ACP_PATH_FORBIDDEN, DISABLED_LOCAL_TOOL_MESSAGE);
+          }
           const rawPath = asString(params.path);
           if (!rawPath) {
             throw new AcpError(ACP_INTERNAL_ERROR, "fs/read_text_file missing path");
           }
-          const resolved = resolveWorkspacePath(workspaceRoot, rawPath);
+          const resolved = resolveReadablePath(workspaceRoot, rawPath, ctx.brief, ctx.handoffDir);
           let text = readFileSync(resolved, "utf-8");
           const startLine = asNumber(params.line);
           const limit = asNumber(params.limit);
@@ -1811,6 +2049,9 @@ function createAcpKernel(opts) {
           return { content: text };
         }
         case "fs/write_text_file": {
+          if (disablesBuiltinTools) {
+            throw new AcpError(ACP_PATH_FORBIDDEN, DISABLED_LOCAL_TOOL_MESSAGE);
+          }
           const rawPath = asString(params.path);
           if (!rawPath) {
             throw new AcpError(ACP_INTERNAL_ERROR, "fs/write_text_file missing path");
@@ -1827,6 +2068,9 @@ function createAcpKernel(opts) {
           return {};
         }
         case "terminal/create": {
+          if (disablesBuiltinTools) {
+            throw new AcpError(ACP_PATH_FORBIDDEN, DISABLED_LOCAL_TOOL_MESSAGE);
+          }
           const terminalId = `acp-term:${++termSeq}`;
           const term = spawnManagedTerminal(terminalId, params, workspaceRoot, currentEnv);
           terminals.set(terminalId, term);
@@ -1930,7 +2174,7 @@ function createAcpKernel(opts) {
       };
       startPromise = (async () => {
         emit.health({ status: "starting" });
-        const spec = await resolveLaunch(host, workspaceRoot, desiredSettings);
+        const spec = await resolveLaunch(host, workspaceRoot, desiredSettings, "session");
         assertActive();
         currentEnv = buildMergedEnv(host, opts, spec.env);
         intentionalClose = false;
@@ -1956,6 +2200,11 @@ function createAcpKernel(opts) {
           if (client === nextClient) {
             client = null;
             startPromise = null;
+            lastMcpServers = null;
+            lastSessionCostUsd = null;
+            turnCostDeltaUsd = 0;
+            turnUpdateUsage = null;
+            closeResolvedMcp();
           }
           cancelAllApprovals();
           if (!intentionalClose && !disposed) {
@@ -1968,7 +2217,10 @@ function createAcpKernel(opts) {
         });
         const initRes = await nextClient.request("initialize", {
           protocolVersion: 1,
-          clientCapabilities: {
+          clientCapabilities: disablesBuiltinTools ? {
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false
+          } : {
             fs: { readTextFile: true, writeTextFile: true },
             terminal: true
           },
@@ -1987,23 +2239,61 @@ function createAcpKernel(opts) {
         const agentCaps = asRecord2(initRes.agentCapabilities);
         const canLoad = agentCaps.loadSession !== false;
         const requestWithMcpFallback = async (method, baseParams) => {
-          const formatted = opts.skipMcpServers || mcpUnsupportedClients.has(nextClient) ? [] : formatAcpMcpServers(ctx.mcpServers);
+          assertActive();
+          const allNames = configuredMcpNames();
+          const requiresRemoteMcp = (ctx.mcpServers ?? []).some((s) => s?.name === "remote");
+          if (requiresRemoteMcp && (opts.skipMcpServers || mcpUnsupportedClients.has(nextClient))) {
+            const detail = opts.skipMcpServers ? "MCP servers are disabled for this plugin." : "the CLI previously reported that HTTP MCP servers are unsupported.";
+            const msg = `${opts.id} rejected the required "remote" HTTP MCP server and cannot run on a remote SSH workspace without HTTP MCP support: ${detail}`;
+            if (allNames.length > 0) {
+              lastMcpServers = buildMcpServersStatus("failed", msg);
+              emit.state({ mcpServers: lastMcpServers });
+            }
+            throw new AcpError(ACP_INVALID_PARAMS, msg, {
+              remoteMcpRequired: true
+            });
+          }
+          const shouldSendMcp = !opts.skipMcpServers && allNames.length > 0 && !mcpUnsupportedClients.has(nextClient);
+          const resolved = shouldSendMcp ? getResolvedMcp() : null;
+          const formatted = resolved ? formatAcpMcpServers(resolved.servers) : [];
           try {
-            return await nextClient.request(method, {
+            const res = await nextClient.request(method, {
               ...baseParams,
               mcpServers: formatted
             });
+            assertActive();
+            if (!opts.skipMcpServers && allNames.length > 0) {
+              lastMcpServers = mcpUnsupportedClients.has(nextClient) ? buildMcpServersStatus("failed", "Agent does not support HTTP MCP servers") : buildMcpServersStatus("connected");
+              emit.state({ mcpServers: lastMcpServers });
+            }
+            return res;
           } catch (err) {
             if (formatted.length > 0 && isMcpUnsupportedError(err)) {
+              const errMsg = err instanceof Error ? err.message : String(err);
               const explicitMcpError = err instanceof AcpError && `${err.message} ${typeof err.data === "string" ? err.data : ""}`.toLowerCase().includes("mcp");
               if (explicitMcpError)
                 mcpUnsupportedClients.add(nextClient);
-              host.log("warn", `[${opts.id}] ${method} rejected mcpServers (${err instanceof Error ? err.message : String(err)}); retrying without MCP servers`);
+              const hasRemoteMcp = requiresRemoteMcp || formatted.some((s) => s.name === "remote");
+              if (hasRemoteMcp) {
+                const msg = `${opts.id} rejected the required "remote" HTTP MCP server and cannot run on a remote SSH workspace without HTTP MCP support: ${errMsg}`;
+                const fatal = explicitMcpError || method === "session/new";
+                if (fatal && allNames.length > 0) {
+                  lastMcpServers = buildMcpServersStatus("failed", errMsg);
+                  emit.state({ mcpServers: lastMcpServers });
+                }
+                throw new AcpError(err instanceof AcpError ? err.code : ACP_INVALID_PARAMS, msg, fatal ? { remoteMcpRequired: true } : undefined);
+              }
+              host.log("warn", `[${opts.id}] ${method} rejected mcpServers (${errMsg}); retrying without MCP servers`);
               const retryRes = await nextClient.request(method, {
                 ...baseParams,
                 mcpServers: []
               });
+              assertActive();
               mcpUnsupportedClients.add(nextClient);
+              if (allNames.length > 0) {
+                lastMcpServers = buildMcpServersStatus("failed", errMsg);
+                emit.state({ mcpServers: lastMcpServers });
+              }
               return retryRes;
             }
             throw err;
@@ -2012,6 +2302,7 @@ function createAcpKernel(opts) {
         const openSession = async () => {
           const resumeId = acpSessionId;
           if (resumeId && canLoad) {
+            lastSessionCostUsd = null;
             loadingHistory = true;
             emit.state({ loadingHistory: true });
             try {
@@ -2030,7 +2321,8 @@ function createAcpKernel(opts) {
             } catch (err) {
               flushStreaming();
               emit.state({ loadingHistory: false });
-              if (err instanceof AcpError && (err.closed || err.code === -32000)) {
+              assertActive();
+              if (err instanceof AcpError && (err.closed || err.code === -32000 || err.data !== null && typeof err.data === "object" && err.data.remoteMcpRequired === true)) {
                 throw err;
               }
               host.log("warn", `[${opts.id}] session/load failed (${String(err)}); starting a new session`);
@@ -2039,6 +2331,7 @@ function createAcpKernel(opts) {
               loadingHistory = false;
             }
           }
+          lastSessionCostUsd = null;
           const newRes = await requestWithMcpFallback("session/new", {
             cwd: workspaceRoot
           });
@@ -2082,6 +2375,9 @@ function createAcpKernel(opts) {
           }
         }
         assertActive();
+        if (mcpUnsupportedClients.has(nextClient)) {
+          await closeResolvedMcp();
+        }
         emit.health({ status: "ready" });
       })().catch(async (err) => {
         if (myGen === startGen)
@@ -2095,6 +2391,10 @@ function createAcpKernel(opts) {
         }
         if (client === targetClient)
           client = null;
+        if (disposed || myGen === startGen) {
+          lastMcpServers = null;
+          await closeResolvedMcp();
+        }
         if (!disposed && myGen === startGen) {
           emit.health({
             status: "failed",
@@ -2110,6 +2410,10 @@ function createAcpKernel(opts) {
       startGen++;
       intentionalClose = true;
       startPromise = null;
+      lastMcpServers = null;
+      lastSessionCostUsd = null;
+      turnCostDeltaUsd = 0;
+      turnUpdateUsage = null;
       serverModel = null;
       serverMode = null;
       cancelAllApprovals();
@@ -2119,6 +2423,7 @@ function createAcpKernel(opts) {
       if (active) {
         await active.close();
       }
+      await closeResolvedMcp();
     }
     return {
       async prepare() {
@@ -2139,6 +2444,8 @@ function createAcpKernel(opts) {
         seenTurns.add(turn.id);
         activeTurnId = turn.id;
         cancelled = false;
+        turnCostDeltaUsd = 0;
+        turnUpdateUsage = null;
         const startedAt = Date.now();
         emit.turnStarted(turn.id);
         emit.userMessage(turn.id, turn);
@@ -2196,7 +2503,28 @@ function createAcpKernel(opts) {
           cancelAllApprovals();
           const stopReason = asString(result.stopReason);
           const interrupted = cancelled || stopReason === "cancelled";
-          const usage = parseUsage(result.usage);
+          const resultMeta = asRecord2(result._meta);
+          const resultUsage = parseUsage(result.usage ?? resultMeta.usage);
+          const resultCostUsd = resultUsage?.costUsd ?? parseUsdCost(result.cost) ?? asNumber(result.costUsd ?? result.cost_usd);
+          const resultModel = resultUsage?.model ?? normalizeUsageModel(result.model);
+          let usage;
+          if (hasTokenFields(resultUsage)) {
+            usage = { ...resultUsage };
+          } else if (turnUpdateUsage && hasTokenFields(turnUpdateUsage)) {
+            usage = { ...turnUpdateUsage };
+            if (resultUsage?.tokensPerSecond !== undefined) {
+              usage.tokensPerSecond = resultUsage.tokensPerSecond;
+            }
+          } else if (resultUsage) {
+            usage = { ...resultUsage };
+          }
+          const finalCostUsd = resultCostUsd !== undefined ? resultCostUsd : turnCostDeltaUsd > 0 ? turnCostDeltaUsd : undefined;
+          if (finalCostUsd !== undefined) {
+            usage = { ...usage ?? {}, costUsd: finalCostUsd };
+          }
+          if (resultModel !== undefined) {
+            usage = { ...usage ?? {}, model: resultModel };
+          }
           const finishedAt = Date.now();
           emit.turnEnded(turn.id, {
             interrupted,
@@ -2219,8 +2547,11 @@ function createAcpKernel(opts) {
             finishedAt
           });
         } finally {
-          if (activeTurnId === turn.id)
+          if (activeTurnId === turn.id) {
             activeTurnId = null;
+            turnCostDeltaUsd = 0;
+            turnUpdateUsage = null;
+          }
         }
       },
       async cancel() {
@@ -2264,6 +2595,14 @@ function createAcpKernel(opts) {
         }
         await applySettingToServer(client, acpSessionId, normalizedKind, id);
       },
+      mcp(params) {
+        if (params.action === "refresh") {
+          const servers = lastMcpServers !== null ? lastMcpServers : buildMcpServersStatus("pending");
+          emit.state({ mcpServers: servers });
+          return { servers };
+        }
+        return { ok: false };
+      },
       async dispose() {
         disposed = true;
         await stopClient();
@@ -2287,5 +2626,5 @@ export {
   AcpError,
   createAcpKernel,
   formatAcpMcpServers,
-  formatForeignBriefReminder
+  formatForeignBriefReminder2 as formatForeignBriefReminder
 };

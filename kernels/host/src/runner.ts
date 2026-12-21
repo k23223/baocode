@@ -18,10 +18,12 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type {
+  AccountBalancer as AccountBalancerClass,
   AuxiliaryPromptParams,
   ConfigUpdateEvent,
   DownloadAssetOptions,
   ForeignBrief,
+  ForeignBriefCommand,
   ForeignBriefFile,
   ForeignBriefSkill,
   HealthCheckResult,
@@ -40,6 +42,9 @@ import type {
   McpActionParams,
   McpHttpServerConfig,
   ModelListResult,
+  PluginAccountActionResult,
+  PluginAccountSelectResult,
+  PluginAccountsSnapshot,
   PluginHostInfo,
   PluginQuotaSnapshot,
   PluginStatusPanel,
@@ -287,6 +292,30 @@ function parseForeignBrief(raw: unknown): ForeignBrief | undefined {
       }
     }
   }
+  let commands: ForeignBriefCommand[] | undefined;
+  if (Array.isArray(rec.commands)) {
+    commands = [];
+    for (const entry of rec.commands) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const c = entry as Record<string, unknown>;
+      if (typeof c.name === "string" && typeof c.path === "string") {
+        commands.push({
+          name: c.name,
+          path: c.path,
+          ...(typeof c.description === "string"
+            ? { description: c.description }
+            : {}),
+          ...(typeof c.argumentHint === "string"
+            ? { argumentHint: c.argumentHint }
+            : {}),
+          ...(typeof c.isSkill === "boolean" ? { isSkill: c.isSkill } : {}),
+          ...(typeof c.pluginRoot === "string"
+            ? { pluginRoot: c.pluginRoot }
+            : {}),
+        });
+      }
+    }
+  }
   return {
     ...(typeof rec.systemPrompt === "string"
       ? { systemPrompt: rec.systemPrompt }
@@ -304,6 +333,7 @@ function parseForeignBrief(raw: unknown): ForeignBrief | undefined {
       : {}),
     files,
     skills,
+    ...(commands !== undefined ? { commands } : {}),
     ...(typeof rec.skillsDirectory === "string"
       ? { skillsDirectory: rec.skillsDirectory }
       : {}),
@@ -525,6 +555,9 @@ async function main(): Promise<void> {
       : 2;
   const createSessionEmitter =
     sdkExports.createSessionEmitter as typeof CreateSessionEmitterFn;
+  const AccountBalancerCtor =
+    sdkExports.AccountBalancer as typeof AccountBalancerClass | undefined;
+  const accountBalancer = AccountBalancerCtor ? new AccountBalancerCtor() : null;
 
   const resolvedEntry = isAbsolute(args.entry)
     ? args.entry
@@ -649,6 +682,9 @@ async function main(): Promise<void> {
     },
     reportQuotaUpdated(quota: PluginQuotaSnapshot | null): void {
       sendNotification("plugin/quotaUpdated", { quota: quota ?? null });
+    },
+    reportAccountsUpdated(accounts: PluginAccountsSnapshot | null): void {
+      sendNotification("plugin/accountsUpdated", { accounts: accounts ?? null });
     },
     reportStatusUpdated(status: PluginStatusPanel): void {
       sendNotification("plugin/statusUpdated", { status });
@@ -809,6 +845,56 @@ async function main(): Promise<void> {
     return entry;
   }
 
+  async function resolveSessionAccount(opts: {
+    sessionId?: string;
+    model?: string;
+    strategy?: string;
+    exclude?: string[];
+    take: boolean;
+  }): Promise<PluginAccountSelectResult> {
+    if (!plugin.accounts) {
+      return { accountId: null };
+    }
+    const snapshot = await plugin.accounts.list(hostCtx, { refresh: false });
+    const strategy =
+      (opts.strategy ?? snapshot.balanceStrategy ?? "manual").trim() ||
+      "manual";
+    if (plugin.accounts.selectAccount) {
+      const custom = await plugin.accounts.selectAccount(hostCtx, {
+        ...(opts.sessionId !== undefined ? { sessionId: opts.sessionId } : {}),
+        ...(opts.model !== undefined ? { model: opts.model } : {}),
+        strategy,
+        accounts: snapshot.accounts,
+        activeAccountId: snapshot.activeAccountId ?? null,
+        ...(opts.exclude !== undefined ? { exclude: opts.exclude } : {}),
+      });
+      if (custom !== undefined) {
+        if (custom === null) return { accountId: null, strategy };
+        if (typeof custom === "string") {
+          return { accountId: custom, strategy };
+        }
+        return { ...custom, strategy: custom.strategy ?? strategy };
+      }
+    }
+    if (!accountBalancer) {
+      return {
+        accountId: snapshot.activeAccountId ?? snapshot.accounts[0]?.id ?? null,
+        strategy,
+      };
+    }
+    const pickOpts = {
+      accounts: snapshot.accounts,
+      strategy,
+      activeAccountId: snapshot.activeAccountId ?? null,
+      sessionId: opts.sessionId,
+      model: opts.model,
+      exclude: opts.exclude,
+    };
+    return opts.take
+      ? accountBalancer.pick(pickOpts)
+      : accountBalancer.peek(pickOpts);
+  }
+
   async function createSessionEntry(
     instanceId: string,
     params: Record<string, unknown>,
@@ -831,6 +917,29 @@ async function main(): Promise<void> {
       },
       emitStream,
     );
+
+    const explicitAccountId =
+      typeof params.accountId === "string" && params.accountId.trim().length > 0
+        ? params.accountId.trim()
+        : undefined;
+    const sessionId =
+      typeof params.sessionId === "string" ? params.sessionId : undefined;
+    const model = typeof params.model === "string" ? params.model : undefined;
+    let resolvedAccountId = explicitAccountId;
+    if (resolvedAccountId === undefined && plugin.accounts) {
+      try {
+        const selected = await resolveSessionAccount({
+          sessionId: sessionId ?? instanceId,
+          model,
+          take: true,
+        });
+        if (selected.accountId) {
+          resolvedAccountId = selected.accountId;
+        }
+      } catch (err) {
+        log("warn", `Account selection failed before session/create: ${String(err)}`);
+      }
+    }
 
     const sessionCtx: KernelSessionContext = {
       instanceId,
@@ -863,11 +972,14 @@ async function main(): Promise<void> {
           ? params.permissionMode
           : undefined,
       effort: typeof params.effort === "string" ? params.effort : undefined,
+      fast: typeof params.fast === "string" ? params.fast : undefined,
       thinking:
         typeof params.thinking === "boolean" ? params.thinking : undefined,
-      model: typeof params.model === "string" ? params.model : undefined,
-      sessionId:
-        typeof params.sessionId === "string" ? params.sessionId : undefined,
+      model,
+      ...(resolvedAccountId !== undefined
+        ? { accountId: resolvedAccountId }
+        : {}),
+      sessionId,
       handoffDir:
         typeof params.handoffDir === "string" ? params.handoffDir : undefined,
       hostInfo: hostCtx.hostInfo,
@@ -1011,6 +1123,7 @@ async function main(): Promise<void> {
           protocolVersion: PROTOCOL_VERSION,
           capabilities,
           hasCatalog: Boolean(plugin.catalog),
+          hasAccounts: Boolean(plugin.accounts),
         };
         if (initResult?.descriptorOverrides) {
           response.descriptorOverrides = initResult.descriptorOverrides;
@@ -1106,6 +1219,160 @@ async function main(): Promise<void> {
             ? { refresh: params.refresh }
             : undefined;
         return await plugin.getQuota(hostCtx, opts);
+      }
+
+      case "plugin/accounts": {
+        if (!plugin.accounts) {
+          throw new RpcMethodError(
+            RPC_METHOD_NOT_FOUND,
+            "Method not supported: plugin/accounts",
+          );
+        }
+        const opts =
+          typeof params.refresh === "boolean"
+            ? { refresh: params.refresh }
+            : undefined;
+        return await plugin.accounts.list(hostCtx, opts);
+      }
+
+      case "plugin/accountAction": {
+        const accounts = plugin.accounts;
+        if (!accounts) {
+          throw new RpcMethodError(
+            RPC_METHOD_NOT_FOUND,
+            "Method not supported: plugin/accountAction",
+          );
+        }
+        const action = requireString(params, "action");
+        let result: PluginAccountActionResult;
+        switch (action) {
+          case "add": {
+            if (!accounts.add) {
+              throw new RpcMethodError(
+                RPC_METHOD_NOT_FOUND,
+                "Account action not supported: add",
+              );
+            }
+            result = await accounts.add(hostCtx, asRecord(params.params), signal);
+            break;
+          }
+          case "remove": {
+            if (!accounts.remove) {
+              throw new RpcMethodError(
+                RPC_METHOD_NOT_FOUND,
+                "Account action not supported: remove",
+              );
+            }
+            const accountId = requireString(params, "accountId");
+            accountBalancer?.forgetAccount(accountId);
+            result = await accounts.remove(hostCtx, accountId, signal);
+            break;
+          }
+          case "activate": {
+            if (!accounts.activate) {
+              throw new RpcMethodError(
+                RPC_METHOD_NOT_FOUND,
+                "Account action not supported: activate",
+              );
+            }
+            const accountId = requireString(params, "accountId");
+            result = await accounts.activate(hostCtx, accountId, signal);
+            break;
+          }
+          case "setEnabled": {
+            if (!accounts.setEnabled) {
+              throw new RpcMethodError(
+                RPC_METHOD_NOT_FOUND,
+                "Account action not supported: setEnabled",
+              );
+            }
+            const accountId = requireString(params, "accountId");
+            const enabled = Boolean(params.enabled);
+            if (!enabled) accountBalancer?.forgetAccount(accountId);
+            result = await accounts.setEnabled(hostCtx, accountId, enabled);
+            break;
+          }
+          case "rename": {
+            if (!accounts.rename) {
+              throw new RpcMethodError(
+                RPC_METHOD_NOT_FOUND,
+                "Account action not supported: rename",
+              );
+            }
+            const accountId = requireString(params, "accountId");
+            const label = requireString(params, "label");
+            result = await accounts.rename(hostCtx, accountId, label);
+            break;
+          }
+          case "reorder": {
+            if (!accounts.reorder) {
+              throw new RpcMethodError(
+                RPC_METHOD_NOT_FOUND,
+                "Account action not supported: reorder",
+              );
+            }
+            result = await accounts.reorder(hostCtx, asStringArray(params.order));
+            break;
+          }
+          case "refreshQuota": {
+            if (!accounts.refreshQuota) {
+              throw new RpcMethodError(
+                RPC_METHOD_NOT_FOUND,
+                "Account action not supported: refreshQuota",
+              );
+            }
+            const accountId =
+              typeof params.accountId === "string" &&
+              params.accountId.trim().length > 0
+                ? params.accountId.trim()
+                : undefined;
+            result = await accounts.refreshQuota(hostCtx, accountId, signal);
+            break;
+          }
+          case "setBalance": {
+            if (!accounts.setBalance) {
+              throw new RpcMethodError(
+                RPC_METHOD_NOT_FOUND,
+                "Account action not supported: setBalance",
+              );
+            }
+            const strategy = requireString(params, "strategy");
+            result = await accounts.setBalance(hostCtx, strategy);
+            break;
+          }
+          default:
+            throw new RpcMethodError(
+              RPC_INVALID_PARAMS,
+              `Unknown account action: ${action}`,
+            );
+        }
+        return result;
+      }
+
+      case "plugin/selectAccount": {
+        if (!plugin.accounts) {
+          throw new RpcMethodError(
+            RPC_METHOD_NOT_FOUND,
+            "Method not supported: plugin/selectAccount",
+          );
+        }
+        const sessionId =
+          typeof params.sessionId === "string" ? params.sessionId : undefined;
+        const model =
+          typeof params.model === "string" ? params.model : undefined;
+        const strategy =
+          typeof params.strategy === "string" ? params.strategy : undefined;
+        const exclude = Array.isArray(params.exclude)
+          ? asStringArray(params.exclude)
+          : undefined;
+        const peek = params.peek === true;
+        return await resolveSessionAccount({
+          sessionId,
+          model,
+          strategy,
+          exclude,
+          take: !peek,
+        });
       }
 
       case "plugin/auxiliaryPrompt": {

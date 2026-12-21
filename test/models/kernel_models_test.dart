@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:baocode/chat/chat_session.dart';
 import 'package:baocode/kernel/agent_kernel.dart';
 import 'package:baocode/kernel/claude_code/claude_code_kernel.dart';
 import 'package:baocode/kernel/claude_code/claude_code_transport.dart';
@@ -1525,4 +1526,201 @@ void main() {
     expect(kernel.contextWindow, 200000);
     kernel.dispose();
   });
+
+  test('model.options reuses cached list across repeated reads until '
+      'plugins, providers, or selection change', () async {
+    final previousPlugins = KernelPluginManager.current;
+    final manager = _CountingPluginManager();
+    KernelPluginManager.current = manager;
+    addTearDown(() => KernelPluginManager.current = previousPlugins);
+
+    final (:kernel, launches: _, clis: _, environments: _) = start(
+      providers,
+      const {},
+    );
+
+    final first = kernel.model.options;
+    final afterFirst = manager.cachedModelsCalls;
+    expect(afterFirst, greaterThan(0));
+
+    for (var i = 0; i < 20; i++) {
+      expect(identical(kernel.model.options, first), isTrue);
+    }
+    expect(manager.cachedModelsCalls, afterFirst);
+
+    // Plugin update invalidates and refreshes options.
+    manager.replaceModels([
+      ...FakeAntigravityPluginManager.defaultModels,
+      KernelOption(
+        'extra-model',
+        'Extra Model',
+        MockKernels.claudeCode.icon,
+        '',
+      ),
+    ]);
+    final updated = kernel.model.options;
+    expect(manager.cachedModelsCalls, greaterThan(afterFirst));
+    expect(
+      updated.map((o) => o.id),
+      contains('@plugin:antigravity/extra-model'),
+    );
+
+    // ChatSession.models reuses the same KernelChoice while unchanged, and
+    // refreshes when selection changes.
+    final session = ChatSession(
+      kernel: KernelDescriptor(
+        id: 'claude-code',
+        label: 'Claude Code',
+        icon: MockKernels.claudeCode.icon,
+        description: '',
+        create: (_) => kernel,
+      ),
+      kernelContext: const KernelContext(cwd: '/p'),
+      historyCount: 0,
+    );
+    addTearDown(session.dispose);
+    final choiceA = session.models;
+    final choiceB = session.models;
+    expect(identical(choiceA, choiceB), isTrue);
+    choiceA!.onSelected(
+      updated.firstWhere((o) => o.id == '@plugin:antigravity/extra-model'),
+    );
+    expect(
+      session.selected(KernelChoiceKind.model),
+      '@plugin:antigravity/extra-model',
+    );
+    expect(identical(session.models, choiceA), isFalse);
+  });
+
+  test(
+    'ClaudeCodeKernel aggregates plugin fast toggles and forwards flag updates',
+    () async {
+      final manager = _FastPluginManager();
+      KernelPluginManager.current = manager;
+      addTearDown(() {
+        if (identical(KernelPluginManager.current, manager)) {
+          KernelPluginManager.current = null;
+        }
+        manager.dispose();
+      });
+
+      final (:kernel, :launches, :clis, environments: _) = start(providers, {
+        'model': '@plugin:antigravity/fast-model',
+      });
+      addTearDown(kernel.dispose);
+      kernel.prepare();
+      await pumpEventQueue();
+
+      final fast = (kernel as SelectsFast).fast;
+      expect(fast.toggle, isTrue);
+      expect(
+        fast.optionsFor('@plugin:antigravity/fast-model').single.id,
+        'fast',
+      );
+      expect(fast.optionsFor('@plugin:antigravity/plain-model'), isEmpty);
+      expect(fast.selected, 'standard');
+      expect(launches.single.fast, isNull);
+
+      // Toggle on while running forwards apply_flag_settings.
+      fast.select('@plugin:antigravity/fast-model', 'fast');
+      await pumpEventQueue();
+      expect(fast.selected, 'fast');
+      expect(
+        clis.single.requests('apply_flag_settings').last['settings'],
+        containsPair('fast', 'fast'),
+      );
+
+      // Switching to a same-plugin model without fast resets plugin fast to standard.
+      kernel.model.select('@plugin:antigravity/plain-model');
+      await pumpEventQueue();
+      expect(fast.selected, isNull);
+      expect(
+        clis.single.requests('apply_flag_settings').last['settings'],
+        containsPair('fast', 'standard'),
+      );
+
+      // Switching back restores fast for that model.
+      kernel.model.select('@plugin:antigravity/fast-model');
+      await pumpEventQueue();
+      expect(fast.selected, 'fast');
+      expect(
+        clis.single.requests('apply_flag_settings').last['settings'],
+        containsPair('fast', 'fast'),
+      );
+
+      // Toggle back off.
+      fast.select('@plugin:antigravity/fast-model', 'fast');
+      await pumpEventQueue();
+      expect(fast.selected, 'standard');
+      expect(
+        clis.single.requests('apply_flag_settings').last['settings'],
+        containsPair('fast', 'standard'),
+      );
+
+      // Restoring persisted plugin fast launches with ClaudeLaunch.fast set.
+      final restored = start(providers, {
+        'model': '@plugin:antigravity/fast-model',
+        modelSettingKey(
+          KernelChoiceKind.fast,
+          '@plugin:antigravity/fast-model',
+        ): 'fast',
+      });
+      addTearDown(restored.kernel.dispose);
+      restored.kernel.prepare();
+      await pumpEventQueue();
+      expect(restored.launches.single.fast, 'fast');
+      expect((restored.kernel as SelectsFast).fast.selected, 'fast');
+    },
+  );
+}
+
+class _FastPluginManager extends FakeAntigravityPluginManager {
+  @override
+  List<KernelOption> cachedModelsOf(String pluginId, {String? host}) =>
+      pluginId == 'antigravity'
+      ? [
+          KernelOption(
+            'fast-model',
+            'Fast Model',
+            MockKernels.claudeCode.icon,
+            '',
+          ),
+          KernelOption(
+            'plain-model',
+            'Plain Model',
+            MockKernels.claudeCode.icon,
+            '',
+          ),
+        ]
+      : const [];
+
+  @override
+  Map<String, List<KernelOption>> cachedFastOf(
+    String pluginId, {
+    String? host,
+  }) => pluginId == 'antigravity'
+      ? {
+          '*': [KernelOption('fast', 'Fast', MockKernels.claudeCode.icon, '')],
+          'plain-model': const [],
+        }
+      : const {};
+}
+
+class _CountingPluginManager extends FakeAntigravityPluginManager {
+  _CountingPluginManager()
+    : _currentModels = List.of(FakeAntigravityPluginManager.defaultModels);
+
+  List<KernelOption> _currentModels;
+  int cachedModelsCalls = 0;
+
+  void replaceModels(List<KernelOption> next) {
+    _currentModels = next;
+    notifyListeners();
+  }
+
+  @override
+  List<KernelOption> cachedModelsOf(String pluginId, {String? host}) {
+    cachedModelsCalls++;
+    return pluginId == 'antigravity' ? _currentModels : const [];
+  }
 }

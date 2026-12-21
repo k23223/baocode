@@ -1,6 +1,423 @@
 // @bun
 // sdk/src/types.ts
 var PROTOCOL_VERSION = 2;
+// sdk/src/balancer.ts
+var BUILTIN_ACCOUNT_BALANCE_STRATEGIES = Object.freeze({
+  manual: {
+    id: "manual",
+    label: {
+      en: "Manual",
+      zh: "\u624B\u52A8\u6307\u5B9A",
+      vi: "Th\u1EE7 c\xF4ng"
+    },
+    description: {
+      en: "Always use the selected active account without automatic switching.",
+      zh: "\u59CB\u7EC8\u4F7F\u7528\u5F53\u524D\u624B\u52A8\u9009\u4E2D\u7684\u8D26\u53F7\uFF0C\u4E0D\u81EA\u52A8\u5207\u6362\u3002",
+      vi: "Lu\xF4n d\xF9ng t\xE0i kho\u1EA3n \u0111ang ch\u1ECDn m\xE0 kh\xF4ng t\u1EF1 \u0111\u1ED9ng chuy\u1EC3n."
+    }
+  },
+  "fill-first": {
+    id: "fill-first",
+    label: {
+      en: "Fill first",
+      zh: "\u4F18\u5148\u7528\u5B8C\u7B2C\u4E00\u4E2A",
+      vi: "D\xF9ng h\u1EBFt t\xE0i kho\u1EA3n \u0111\u1EA7u"
+    },
+    description: {
+      en: "Use the first available account in order until it hits its limit, then move to the next.",
+      zh: "\u6309\u987A\u5E8F\u4F18\u5148\u4F7F\u7528\u7B2C\u4E00\u4E2A\u53EF\u7528\u8D26\u53F7\uFF0C\u8FBE\u5230\u9650\u989D\u540E\u518D\u5207\u6362\u5230\u4E0B\u4E00\u4E2A\u3002",
+      vi: "D\xF9ng t\xE0i kho\u1EA3n kh\u1EA3 d\u1EE5ng \u0111\u1EA7u ti\xEAn theo th\u1EE9 t\u1EF1 cho t\u1EDBi khi h\u1EBFt h\u1EA1n m\u1EE9c r\u1ED3i chuy\u1EC3n sang t\xE0i kho\u1EA3n ti\u1EBFp theo."
+    }
+  },
+  "round-robin": {
+    id: "round-robin",
+    label: {
+      en: "Round robin",
+      zh: "\u8F6E\u8BE2\u5206\u914D",
+      vi: "Xoay v\xF2ng"
+    },
+    description: {
+      en: "Assign each new conversation to the next enabled account and keep it sticky.",
+      zh: "\u4E3A\u6BCF\u4E2A\u65B0\u5BF9\u8BDD\u8F6E\u6D41\u5206\u914D\u4E0B\u4E00\u4E2A\u53EF\u7528\u8D26\u53F7\uFF0C\u5E76\u5728\u540C\u4E00\u5BF9\u8BDD\u5185\u4FDD\u6301\u7C98\u6027\u3002",
+      vi: "G\xE1n m\u1ED7i cu\u1ED9c tr\xF2 chuy\u1EC7n m\u1EDBi cho t\xE0i kho\u1EA3n kh\u1EA3 d\u1EE5ng ti\u1EBFp theo v\xE0 gi\u1EEF c\u1ED1 \u0111\u1ECBnh trong phi\xEAn."
+    }
+  },
+  "most-remaining": {
+    id: "most-remaining",
+    label: {
+      en: "Most remaining",
+      zh: "\u5269\u4F59\u989D\u5EA6\u6700\u591A",
+      vi: "C\xF2n nhi\u1EC1u h\u1EA1n m\u1EE9c nh\u1EA5t"
+    },
+    description: {
+      en: "Pick the enabled account with the highest remaining quota for each new conversation.",
+      zh: "\u4E3A\u6BCF\u4E2A\u65B0\u5BF9\u8BDD\u4F18\u5148\u9009\u62E9\u5F53\u524D\u5269\u4F59\u989D\u5EA6\u6700\u9AD8\u7684\u53EF\u7528\u8D26\u53F7\u3002",
+      vi: "Ch\u1ECDn t\xE0i kho\u1EA3n kh\u1EA3 d\u1EE5ng c\xF2n nhi\u1EC1u h\u1EA1n m\u1EE9c nh\u1EA5t cho m\u1ED7i cu\u1ED9c tr\xF2 chuy\u1EC7n m\u1EDBi."
+    }
+  }
+});
+function isBuiltinBalanceStrategy(id) {
+  return Object.prototype.hasOwnProperty.call(BUILTIN_ACCOUNT_BALANCE_STRATEGIES, id);
+}
+function buildBalanceOptions(manifest) {
+  const seen = new Set;
+  const out = [];
+  const builtinIds = manifest?.strategies && manifest.strategies.length > 0 ? manifest.strategies : ["manual"];
+  for (const id of builtinIds) {
+    if (!isBuiltinBalanceStrategy(id) || seen.has(id))
+      continue;
+    seen.add(id);
+    out.push(BUILTIN_ACCOUNT_BALANCE_STRATEGIES[id]);
+  }
+  for (const custom of manifest?.customStrategies ?? []) {
+    const id = custom.id.trim();
+    if (!id || seen.has(id))
+      continue;
+    seen.add(id);
+    out.push({
+      ...custom,
+      id,
+      custom: true
+    });
+  }
+  return out;
+}
+function isAccountAvailable(account, nowMs = Date.now()) {
+  if (!account.enabled)
+    return false;
+  if (account.status === "signedOut")
+    return false;
+  if (typeof account.limitedUntil === "number" && Number.isFinite(account.limitedUntil) && account.limitedUntil > nowMs) {
+    return false;
+  }
+  return true;
+}
+function defaultAccountUsedFraction(account, nowMs = Date.now()) {
+  const groups = account.quotaGroups;
+  if (!groups || groups.length === 0)
+    return null;
+  let maxUsed = null;
+  for (const group of groups) {
+    for (const bucket of group.buckets) {
+      if (!Number.isFinite(bucket.remainingFraction))
+        continue;
+      let used = Math.max(0, Math.min(1, 1 - bucket.remainingFraction));
+      if (bucket.resetTime) {
+        const resetMs = Date.parse(bucket.resetTime);
+        if (Number.isFinite(resetMs) && resetMs <= nowMs) {
+          used = 0;
+        }
+      }
+      if (maxUsed === null || used > maxUsed) {
+        maxUsed = used;
+      }
+    }
+  }
+  return maxUsed;
+}
+
+class AccountBalancer {
+  static maxRememberedSessions = 2000;
+  sticky = new Map;
+  customResolvers = new Map;
+  turn = 0;
+  constructor(customResolvers) {
+    if (customResolvers) {
+      for (const [id, fn] of Object.entries(customResolvers)) {
+        this.registerStrategy(id, fn);
+      }
+    }
+  }
+  registerStrategy(id, resolver) {
+    const trimmed = id.trim();
+    if (!trimmed)
+      return;
+    this.customResolvers.set(trimmed, resolver);
+  }
+  pick(opts) {
+    return this.choose(opts, true);
+  }
+  peek(opts) {
+    return this.choose(opts, false);
+  }
+  forgetAccount(accountId) {
+    for (const [sessionId, bound] of this.sticky) {
+      if (bound === accountId) {
+        this.sticky.delete(sessionId);
+      }
+    }
+  }
+  forgetSession(sessionId) {
+    this.sticky.delete(sessionId);
+  }
+  reset() {
+    this.sticky.clear();
+    this.turn = 0;
+  }
+  choose(opts, take) {
+    const nowMs = opts.nowMs ?? Date.now();
+    const excluded = opts.exclude instanceof Set ? opts.exclude : new Set(opts.exclude ?? []);
+    const checkAvailable = opts.isAvailable ?? ((account, _model, now) => isAccountAvailable(account, now));
+    const evalUsed = opts.usedFraction ?? ((account, _model, now) => defaultAccountUsedFraction(account, now));
+    const available = opts.accounts.filter((account) => !excluded.has(account.id) && checkAvailable(account, opts.model, nowMs));
+    const strategy = (opts.strategy || "manual").trim() || "manual";
+    const custom = this.customResolvers.get(strategy);
+    if (custom) {
+      const raw = custom({
+        accounts: opts.accounts,
+        available,
+        activeAccountId: opts.activeAccountId,
+        sessionId: opts.sessionId,
+        model: opts.model,
+        nowMs,
+        usedFraction: (account) => evalUsed(account, opts.model, nowMs)
+      });
+      if (raw === null) {
+        return { accountId: null, strategy };
+      }
+      const res = typeof raw === "string" ? { accountId: raw, strategy } : { ...raw, strategy: raw.strategy ?? strategy };
+      if (take && opts.sessionId && res.accountId) {
+        this.remember(opts.sessionId, res.accountId);
+      }
+      return res;
+    }
+    if (available.length === 0) {
+      return { accountId: null, strategy, reason: "no_available_account" };
+    }
+    if (strategy === "manual") {
+      const active = opts.activeAccountId ? available.find((a) => a.id === opts.activeAccountId) : undefined;
+      if (active) {
+        return { accountId: active.id, strategy };
+      }
+      const explicit = opts.activeAccountId ? opts.accounts.find((a) => a.id === opts.activeAccountId && !excluded.has(a.id) && a.enabled && a.status !== "signedOut") : undefined;
+      if (explicit) {
+        return { accountId: explicit.id, strategy };
+      }
+      return { accountId: available[0].id, strategy };
+    }
+    if (strategy === "fill-first") {
+      return { accountId: available[0].id, strategy };
+    }
+    if (opts.sessionId) {
+      const kept = this.sticky.get(opts.sessionId);
+      if (kept) {
+        const hit = available.find((a) => a.id === kept);
+        if (hit) {
+          return { accountId: hit.id, strategy, reason: "sticky" };
+        }
+      }
+    }
+    let picked;
+    if (strategy === "most-remaining") {
+      picked = available.reduce((best, next) => {
+        const bestUsed = evalUsed(best, opts.model, nowMs) ?? 0;
+        const nextUsed = evalUsed(next, opts.model, nowMs) ?? 0;
+        return nextUsed < bestUsed ? next : best;
+      });
+    } else {
+      const idx = this.turn % available.length;
+      if (take)
+        this.turn++;
+      picked = available[idx];
+    }
+    if (take && opts.sessionId) {
+      this.remember(opts.sessionId, picked.id);
+    }
+    return { accountId: picked.id, strategy };
+  }
+  remember(sessionId, accountId) {
+    this.sticky.delete(sessionId);
+    this.sticky.set(sessionId, accountId);
+    if (this.sticky.size > AccountBalancer.maxRememberedSessions) {
+      const oldest = this.sticky.keys().next().value;
+      if (oldest !== undefined) {
+        this.sticky.delete(oldest);
+      }
+    }
+  }
+}
+// sdk/src/brief.ts
+var DIR_BOUNDARY = /[\s`'",;:)\]}]/;
+function mentionsDirectory(text, dir) {
+  if (!text || !dir)
+    return false;
+  const trimmed = dir.replace(/[\\/]+$/, "") || dir;
+  let idx = text.indexOf(trimmed);
+  while (idx !== -1) {
+    const prev = idx > 0 ? text[idx - 1] : undefined;
+    const prevOk = prev === undefined || /[\s`'"({[:=]/.test(prev);
+    const baseEnd = idx + trimmed.length;
+    let end = baseEnd;
+    while (end < text.length && (text[end] === "/" || text[end] === "\\")) {
+      end++;
+    }
+    const consumedSlash = end > baseEnd;
+    const next = text[end];
+    let nextOk = next === undefined || DIR_BOUNDARY.test(next);
+    if (!nextOk && !consumedSlash && next === ".") {
+      const afterDot = text[end + 1];
+      nextOk = afterDot === undefined || DIR_BOUNDARY.test(afterDot);
+    }
+    if (prevOk && nextOk)
+      return true;
+    idx = text.indexOf(trimmed, idx + 1);
+  }
+  return false;
+}
+function formatForeignBriefBody(brief) {
+  if (!brief || typeof brief !== "object")
+    return null;
+  const sections = [];
+  const systemPrompt = typeof brief.systemPrompt === "string" ? brief.systemPrompt.trim() : "";
+  const instructions = typeof brief.instructions === "string" ? brief.instructions.trim() : "";
+  if (brief.ownPrompt === true) {
+    if (systemPrompt.length > 0)
+      sections.push(systemPrompt);
+    if (instructions.length > 0 && !systemPrompt.includes(instructions)) {
+      sections.push(instructions);
+    }
+    return sections.length === 0 ? null : sections.join(`
+
+`);
+  }
+  const appended = typeof brief.appendedSystemPrompt === "string" ? brief.appendedSystemPrompt.trim() : "";
+  if (systemPrompt.length > 0)
+    sections.push(systemPrompt);
+  if (appended.length > 0 && !systemPrompt.includes(appended)) {
+    sections.push(appended);
+  }
+  if (instructions.length > 0 && !systemPrompt.includes(instructions) && !appended.includes(instructions)) {
+    sections.push(instructions);
+  }
+  const headerText = sections.join(`
+
+`);
+  const preformatted = typeof brief.text === "string" ? brief.text.trim() : "";
+  if (preformatted.length > 0 && (headerText.length === 0 || !headerText.includes(preformatted))) {
+    sections.push(preformatted);
+  }
+  const seenText = sections.join(`
+
+`);
+  const fileBlocks = [];
+  const seenFileBodies = new Set;
+  if (Array.isArray(brief.files)) {
+    for (const file of brief.files) {
+      if (!file || typeof file !== "object")
+        continue;
+      const body = typeof file.text === "string" ? file.text.trim() : "";
+      if (!body)
+        continue;
+      if (seenText.length > 0 && seenText.includes(body))
+        continue;
+      if (seenFileBodies.has(body))
+        continue;
+      seenFileBodies.add(body);
+      if (body.startsWith("## ")) {
+        fileBlocks.push(body);
+      } else {
+        const heading = file.type ? `## ${file.path} (${file.type})` : `## ${file.path}`;
+        fileBlocks.push(`${heading}
+
+${body}`);
+      }
+    }
+  }
+  if (fileBlocks.length > 0) {
+    sections.push([
+      "# The user's instructions",
+      "The user's and the project's instructions follow (CLAUDE.md files, rules, and memory). Follow them as written.",
+      ...fileBlocks
+    ].join(`
+
+`));
+  }
+  const autoMemoryDir = typeof brief.autoMemoryDir === "string" ? brief.autoMemoryDir.trim() : "";
+  if (autoMemoryDir.length > 0 && !mentionsDirectory(seenText, autoMemoryDir)) {
+    const dirWithSep = autoMemoryDir.endsWith("/") || autoMemoryDir.endsWith("\\") ? autoMemoryDir : `${autoMemoryDir}/`;
+    sections.push([
+      "# Memory",
+      `Auto-memory directory: \`${dirWithSep}\``,
+      "Store durable project and user learnings in Markdown files inside this directory and consult it for existing notes when relevant."
+    ].join(`
+`));
+  }
+  const skillLines = [];
+  const seenSkillLines = new Set;
+  const seenSkillPaths = new Set;
+  const seenSkillNames = new Set;
+  if (Array.isArray(brief.skills)) {
+    for (const skill of brief.skills) {
+      if (!skill || typeof skill !== "object")
+        continue;
+      const rawText = typeof skill.text === "string" ? skill.text.trim() : "";
+      const path = typeof skill.path === "string" ? skill.path.trim() : "";
+      const name = typeof skill.name === "string" ? skill.name.trim() : "";
+      let line = "";
+      if (rawText.length > 0) {
+        if (seenText.length > 0 && seenText.includes(rawText))
+          continue;
+        line = rawText.startsWith("- ") ? rawText : `- ${rawText}`;
+        if (path && !line.includes(path)) {
+          line = `${line} (${path})`;
+        }
+      } else if (name.length > 0) {
+        const desc = typeof skill.description === "string" ? skill.description.trim() : "";
+        line = `- ${name}${desc ? `: ${desc}` : ""}${path ? ` (${path})` : ""}`;
+      }
+      if (!line)
+        continue;
+      if (seenText.length > 0 && seenText.includes(line))
+        continue;
+      if (seenSkillLines.has(line))
+        continue;
+      if (path && (seenSkillPaths.has(path) || seenText.includes(path))) {
+        continue;
+      }
+      if (name && seenSkillNames.has(name))
+        continue;
+      seenSkillLines.add(line);
+      if (path)
+        seenSkillPaths.add(path);
+      if (name)
+        seenSkillNames.add(name);
+      skillLines.push(line);
+    }
+  }
+  const skillsDir = typeof brief.skillsDirectory === "string" ? brief.skillsDirectory.trim() : "";
+  const hasSkillsDir = skillsDir.length > 0 && !mentionsDirectory(seenText, skillsDir);
+  if (skillLines.length > 0) {
+    sections.push([
+      "# Skills",
+      "Skills are instructions for kinds of tasks. When one fits the user's request, read its file first and follow it.",
+      ...hasSkillsDir ? [`Skills directory: ${skillsDir}`] : [],
+      ...skillLines
+    ].join(`
+`));
+  } else if (hasSkillsDir) {
+    if (/^# Skills\b/m.test(seenText)) {
+      sections.push(`Skills directory: ${skillsDir}`);
+    } else {
+      sections.push(`# Skills
+Skills directory: ${skillsDir}`);
+    }
+  }
+  if (sections.length === 0)
+    return null;
+  return sections.join(`
+
+`);
+}
+function formatForeignBriefReminder(brief) {
+  const body = formatForeignBriefBody(brief);
+  if (!body)
+    return null;
+  return `<system-reminder>
+${body}
+
+Do not mention this note to the user.
+</system-reminder>`;
+}
 // sdk/src/emitter.ts
 function compact(obj) {
   const out = {};
@@ -208,10 +625,234 @@ function createSessionEmitter(sendEvent, sendState, sendStream) {
   };
   return emitter;
 }
+// sdk/src/mcp.ts
+import { randomBytes, timingSafeEqual } from "crypto";
+var RPC_INTERNAL_ERROR = -32603;
+var textEncoder = new TextEncoder;
+function isRecord(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function isRpcId(value) {
+  return typeof value === "string" || typeof value === "number";
+}
+function safeEqual(a, b) {
+  const bufA = textEncoder.encode(a);
+  const bufB = textEncoder.encode(b);
+  if (bufA.byteLength !== bufB.byteLength)
+    return false;
+  return timingSafeEqual(bufA, bufB);
+}
+function decodePathSegment(segment) {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+function jsonRpcErrorResponse(id, err, status = 500) {
+  const message = err instanceof Error ? err.message : String(err);
+  return Response.json({
+    jsonrpc: "2.0",
+    id: isRpcId(id) ? id : null,
+    error: { code: RPC_INTERNAL_ERROR, message }
+  }, { status });
+}
+function startLocalMcpEndpoint(name, handler) {
+  const token = randomBytes(24).toString("hex");
+  const encodedName = encodeURIComponent(name);
+  const tokenPrefix = `/mcp/${token}/`;
+  const expectedPath = `${tokenPrefix}${encodedName}`;
+  const expectedAuth = `Bearer ${token}`;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      const auth = req.headers.get("authorization") ?? "";
+      const pathMatches = url.pathname === expectedPath || url.pathname.startsWith(tokenPrefix) && !url.pathname.slice(tokenPrefix.length).includes("/") && decodePathSegment(url.pathname.slice(tokenPrefix.length)) === name;
+      if (!pathMatches || !safeEqual(auth, expectedAuth)) {
+        return new Response(null, { status: 404 });
+      }
+      if (req.method === "DELETE") {
+        return new Response(null, { status: 200 });
+      }
+      if (req.method !== "POST") {
+        return new Response(null, { status: 405 });
+      }
+      let body;
+      try {
+        body = await req.json();
+      } catch {
+        return new Response(null, { status: 400 });
+      }
+      if (Array.isArray(body)) {
+        if (body.length === 0) {
+          return new Response(null, { status: 400 });
+        }
+        const replies = [];
+        for (const item of body) {
+          if (!isRecord(item)) {
+            return new Response(null, { status: 400 });
+          }
+          try {
+            const reply = await handler(item);
+            if (reply !== null && reply !== undefined && item.id !== undefined && item.id !== null) {
+              replies.push(reply);
+            }
+          } catch (err) {
+            return jsonRpcErrorResponse(item.id, err, 500);
+          }
+        }
+        if (replies.length === 0) {
+          return new Response(null, { status: 202 });
+        }
+        return Response.json(replies);
+      }
+      if (!isRecord(body)) {
+        return new Response(null, { status: 400 });
+      }
+      try {
+        const reply = await handler(body);
+        if (reply === null || reply === undefined || body.id === undefined || body.id === null) {
+          return new Response(null, { status: 202 });
+        }
+        return Response.json(reply);
+      } catch (err) {
+        return jsonRpcErrorResponse(body.id, err, 500);
+      }
+    }
+  });
+  let closePromise = null;
+  const close = () => {
+    if (closePromise)
+      return closePromise;
+    try {
+      closePromise = Promise.resolve(server.stop(true)).then(() => {
+        return;
+      }, () => {
+        return;
+      });
+    } catch {
+      closePromise = Promise.resolve();
+    }
+    return closePromise;
+  };
+  return {
+    name,
+    type: "http",
+    url: `http://127.0.0.1:${server.port}${expectedPath}`,
+    headers: { Authorization: expectedAuth },
+    close
+  };
+}
+function resolveSessionMcpServers(ctx) {
+  const servers = [];
+  const providedNames = new Set;
+  const endpoints = [];
+  if (Array.isArray(ctx.mcpServers)) {
+    for (const server of ctx.mcpServers) {
+      if (!isRecord(server))
+        continue;
+      if (typeof server.name !== "string" || server.name.length === 0 || typeof server.url !== "string" || server.url.length === 0) {
+        continue;
+      }
+      providedNames.add(server.name);
+      const headers = server.headers && isRecord(server.headers) ? { ...server.headers } : undefined;
+      servers.push({
+        name: server.name,
+        type: "http",
+        url: server.url,
+        ...headers !== undefined ? { headers } : {}
+      });
+    }
+  }
+  const mcpCall = ctx.host && typeof ctx.host.mcpCall === "function" ? ctx.host.mcpCall.bind(ctx.host) : null;
+  if (mcpCall && Array.isArray(ctx.sdkServers)) {
+    try {
+      for (const name of ctx.sdkServers) {
+        if (typeof name !== "string" || name.length === 0)
+          continue;
+        if (providedNames.has(name))
+          continue;
+        providedNames.add(name);
+        const endpoint = startLocalMcpEndpoint(name, (message) => mcpCall(name, message, ctx.instanceId));
+        endpoints.push(endpoint);
+        servers.push({
+          name: endpoint.name,
+          type: "http",
+          url: endpoint.url,
+          headers: { ...endpoint.headers }
+        });
+      }
+    } catch (err) {
+      for (const endpoint of endpoints) {
+        endpoint.close();
+      }
+      endpoints.length = 0;
+      throw err;
+    }
+  }
+  let closePromise = null;
+  const close = () => {
+    if (closePromise)
+      return closePromise;
+    const toClose = endpoints.splice(0, endpoints.length);
+    if (toClose.length === 0) {
+      closePromise = Promise.resolve();
+      return closePromise;
+    }
+    closePromise = Promise.allSettled(toClose.map((ep) => ep.close())).then(() => {
+      return;
+    });
+    return closePromise;
+  };
+  return { servers, close };
+}
+function extractBearerToken(headers) {
+  if (!headers || typeof headers !== "object")
+    return;
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== "authorization")
+      continue;
+    if (typeof value !== "string")
+      continue;
+    const match = /^bearer\s+(.+)$/i.exec(value.trim());
+    if (!match)
+      continue;
+    const token = match[1].trim();
+    if (token.length > 0)
+      return token;
+  }
+  return;
+}
+function buildMcpEnvBindings(servers, prefix = "BAOCODE_MCP_TOKEN_") {
+  const bindings = [];
+  const env = {};
+  const usedVars = new Set;
+  for (const server of servers) {
+    const token = extractBearerToken(server.headers);
+    if (token === undefined) {
+      bindings.push({ server });
+      continue;
+    }
+    const sanitized = server.name.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "SERVER";
+    const base = `${prefix}${sanitized}`;
+    let envVar = base;
+    let suffix = 2;
+    while (usedVars.has(envVar)) {
+      envVar = `${base}_${suffix++}`;
+    }
+    usedVars.add(envVar);
+    env[envVar] = token;
+    bindings.push({ server, envVar, token });
+  }
+  return { bindings, env };
+}
 // sdk/src/utils.ts
-import { accessSync, constants as fsConstants, statSync } from "fs";
+import { accessSync, constants as fsConstants, readFileSync, statSync } from "fs";
 import { homedir } from "os";
-import { extname, join, resolve } from "path";
+import { basename, dirname, extname, join, resolve } from "path";
 var DEFAULT_WINDOWS_EXTS = [".exe", ".cmd", ".bat", ".com"];
 function hasPathSeparator(value) {
   return value.includes("/") || value.includes("\\");
@@ -359,6 +1000,103 @@ function findExecutable(binary, opts) {
     }
   }
   return null;
+}
+var WINDOWS_CMD_EXT = /\.(?:cmd|bat)$/i;
+var WINDOWS_SHIM_MAX_BYTES = 16 * 1024;
+var WINDOWS_SHIM_RUNTIME_EXES = new Set([
+  "node.exe",
+  "bun.exe",
+  "deno.exe",
+  "cmd.exe",
+  "pwsh.exe",
+  "powershell.exe"
+]);
+function resolveShimRelativePath(shimDir, rawPath) {
+  const cleaned = rawPath.replace(/^"+|"+$/g, "").trim();
+  const normalized = cleaned.replace(/^(?:%~dp0|%dp0%|%!dp0!|!dp0!)[\\/]?/i, "").replaceAll("\\", "/");
+  if (/^(?:%~dp0|%dp0%|%!dp0!|!dp0!)/i.test(cleaned)) {
+    return resolve(shimDir, normalized);
+  }
+  return cleaned.replaceAll("\\", "/");
+}
+function extractShimTargets(content, shimDir) {
+  const exes = [];
+  const scripts = [];
+  const seen = new Set;
+  const lines = content.split(/\r?\n/);
+  const ordered = [
+    ...lines.filter((line) => line.includes("%*")),
+    ...lines.filter((line) => !line.includes("%*"))
+  ];
+  const tokenPattern = /"([^"\r\n]+)"|([^\s"\r\n]+)/g;
+  for (const rawLine of ordered) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("::") || /^rem\b/i.test(trimmed) || /^@?echo\b/i.test(trimmed) || /^if\s+(?:not\s+)?exist\b/i.test(trimmed) || /^set\s+/i.test(trimmed)) {
+      continue;
+    }
+    for (const match of trimmed.matchAll(tokenPattern)) {
+      const token = (match[1] ?? match[2] ?? "").trim();
+      if (!token)
+        continue;
+      const lower = token.toLowerCase();
+      if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
+        const candidate = resolveShimRelativePath(shimDir, token);
+        if (!seen.has(candidate)) {
+          seen.add(candidate);
+          scripts.push(candidate);
+        }
+      } else if (lower.endsWith(".exe")) {
+        const candidate = resolveShimRelativePath(shimDir, token);
+        const name = basename(candidate).toLowerCase();
+        if (!WINDOWS_SHIM_RUNTIME_EXES.has(name) && !seen.has(candidate)) {
+          seen.add(candidate);
+          exes.push(candidate);
+        }
+      }
+    }
+  }
+  return { exes, scripts };
+}
+function resolveSpawnCommand(executable, args, opts) {
+  const platform = opts?.platform ?? process.platform;
+  if (platform !== "win32" || !WINDOWS_CMD_EXT.test(executable)) {
+    return { command: executable, args: [...args] };
+  }
+  const shimDir = dirname(executable);
+  const siblingExe = executable.replace(WINDOWS_CMD_EXT, ".exe");
+  if (isExecutableFile(siblingExe, true)) {
+    return { command: siblingExe, args: [...args] };
+  }
+  let content;
+  try {
+    const stats = statSync(executable);
+    if (!stats.isFile() || stats.size > WINDOWS_SHIM_MAX_BYTES) {
+      return { command: executable, args: [...args] };
+    }
+    content = readFileSync(executable, "utf8");
+  } catch {
+    return { command: executable, args: [...args] };
+  }
+  const { exes, scripts } = extractShimTargets(content, shimDir);
+  for (const exePath of exes) {
+    if (isExecutableFile(exePath, true)) {
+      return { command: exePath, args: [...args] };
+    }
+  }
+  for (const scriptPath of scripts) {
+    if (!isExecutableFile(scriptPath, true))
+      continue;
+    const localNode = join(shimDir, "node.exe");
+    const runtime = (isExecutableFile(localNode, true) ? localNode : null) ?? findExecutable("node", { env: opts?.env, platform }) ?? opts?.runtimeFallback ?? process.execPath;
+    if (runtime) {
+      return {
+        command: runtime,
+        args: [scriptPath, ...args],
+        scriptPath
+      };
+    }
+  }
+  return { command: executable, args: [...args] };
 }
 var HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 var DIFF_FILE_HEADER = /^(?:diff --git |index |--- |\+\+\+ |new file mode |deleted file mode |old mode |new mode |similarity index |rename from |rename to |Binary files )/;
@@ -515,12 +1253,25 @@ function defineKernel(def) {
   return def;
 }
 export {
+  AccountBalancer,
+  BUILTIN_ACCOUNT_BALANCE_STRATEGIES,
   PROTOCOL_VERSION,
+  buildBalanceOptions,
+  buildMcpEnvBindings,
   createSessionEmitter,
+  defaultAccountUsedFraction,
   defineKernel,
+  extractBearerToken,
   findExecutable,
+  formatForeignBriefBody,
+  formatForeignBriefReminder,
+  isAccountAvailable,
+  isBuiltinBalanceStrategy,
   parseCliArgs,
   parseUnifiedDiff,
   resolveLocalized,
-  splitPath
+  resolveSessionMcpServers,
+  resolveSpawnCommand,
+  splitPath,
+  startLocalMcpEndpoint
 };

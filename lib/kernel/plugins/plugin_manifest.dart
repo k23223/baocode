@@ -1,12 +1,18 @@
 import 'package:flutter/foundation.dart' show immutable, mapEquals;
 import 'package:path/path.dart' as p;
 
+import '../../update/version.dart' show AppVersion;
 import '../agent_kernel.dart';
 import '../kernel_types.dart';
 import 'plugin_locales.dart';
-import 'plugin_status.dart' show PluginActionSpec;
+import 'plugin_status.dart' show PluginAccountsManifest, PluginActionSpec;
 
-export 'plugin_status.dart' show PluginActionSpec, PluginActionStyle;
+export 'plugin_status.dart'
+    show
+        PluginAccountBalanceOption,
+        PluginAccountsManifest,
+        PluginActionSpec,
+        PluginActionStyle;
 
 /// A user-facing string that may carry either a single default string or a map
 /// of BCP-47 locale tags to localized strings (with optional `%key%` lookup
@@ -518,6 +524,7 @@ class KernelPluginManifest {
     required this.description,
     required this.entry,
     this.apiVersion = 1,
+    this.minAppVersion,
     this._localizedLabel,
     this._localizedDescription,
     this.icon,
@@ -533,6 +540,7 @@ class KernelPluginManifest {
     this.skillsDir,
     this.mcpServers = const {},
     this.actions = const [],
+    this.accounts,
   });
 
   static const supportedApiVersion = 2;
@@ -553,6 +561,10 @@ class KernelPluginManifest {
   static final _windowsDrive = RegExp(r'^[A-Za-z]:');
 
   final int apiVersion;
+
+  /// Optional minimum BaoCode application version declared under
+  /// `baocode.minAppVersion` (e.g. `"2.0.15"`).
+  final String? minAppVersion;
   final String id;
   final String name;
   final String version;
@@ -587,6 +599,10 @@ class KernelPluginManifest {
   /// Static actions declared under `baocode.actions`.
   final List<PluginActionSpec> actions;
 
+  /// Optional declarative multi-account / load-balancing configuration under
+  /// `baocode.accounts`.
+  final PluginAccountsManifest? accounts;
+
   LocalizedText get localizedLabel =>
       _localizedLabel ?? LocalizedText.plain(label);
 
@@ -607,6 +623,15 @@ class KernelPluginManifest {
   /// `windows`, `linux`). Empty [platforms] means all platforms.
   bool supportsPlatform(String operatingSystem) =>
       platforms.isEmpty || platforms.contains(operatingSystem);
+
+  /// Whether this plugin's optional `minAppVersion` is satisfied by
+  /// [appVersion].
+  bool isCompatibleWithApp(AppVersion appVersion) {
+    final min = minAppVersion;
+    if (min == null) return true;
+    final parsed = AppVersion.tryParse(min);
+    return parsed != null && appVersion >= parsed;
+  }
 
   /// Parses [packageJson] as a kernel plugin manifest.
   ///
@@ -647,6 +672,21 @@ class KernelPluginManifest {
       throw FormatException(
         'Unsupported baocode.apiVersion: $rawApiVersion (expected 1 or 2).',
       );
+    }
+    final rawMinAppVersion = baocode['minAppVersion'];
+    String? minAppVersion;
+    if (rawMinAppVersion != null) {
+      if (rawMinAppVersion is! String || rawMinAppVersion.trim().isEmpty) {
+        throw const FormatException(
+          'baocode.minAppVersion must be a non-empty version string.',
+        );
+      }
+      minAppVersion = rawMinAppVersion.trim();
+      if (AppVersion.tryParse(minAppVersion) == null) {
+        throw FormatException(
+          'baocode.minAppVersion must be a valid version (got "$minAppVersion").',
+        );
+      }
     }
     final id = _optionalNonEmpty(baocode['id']);
     if (id == null || !idPattern.hasMatch(id)) {
@@ -803,12 +843,21 @@ class KernelPluginManifest {
       }
     }
 
+    final rawAccounts = baocode['accounts'];
+    if (rawAccounts != null && rawAccounts is! Map) {
+      throw const FormatException('baocode.accounts must be an object.');
+    }
+    final accounts = rawAccounts is Map
+        ? PluginAccountsManifest.fromJson(rawAccounts, locales: resolvedLocales)
+        : null;
+
     final hasRuntimeDeps =
         _hasRuntimeDeps(packageJson['dependencies']) ||
         _hasRuntimeDeps(packageJson['optionalDependencies']);
 
     return KernelPluginManifest(
       apiVersion: apiVersion,
+      minAppVersion: minAppVersion,
       id: id,
       name: name,
       version: version,
@@ -830,6 +879,7 @@ class KernelPluginManifest {
       skillsDir: skillsDir,
       mcpServers: mcpServers,
       actions: actions.isEmpty ? const [] : List.unmodifiable(actions),
+      accounts: accounts,
     );
   }
 
@@ -887,6 +937,7 @@ class KernelPluginManifest {
         : 1;
     return KernelPluginManifest(
       apiVersion: apiVersion,
+      minAppVersion: _optionalNonEmpty(json['minAppVersion']),
       id: id,
       name: name,
       version: _optionalNonEmpty(json['version']) ?? '0.0.0',
@@ -914,11 +965,13 @@ class KernelPluginManifest {
       skillsDir: skillsDir,
       mcpServers: mcpServers,
       actions: actions.isEmpty ? const [] : List.unmodifiable(actions),
+      accounts: PluginAccountsManifest.tryFromJson(json['accounts']),
     );
   }
 
   Map<String, Object?> toJson() => {
     if (apiVersion != 1) 'apiVersion': apiVersion,
+    'minAppVersion': ?minAppVersion,
     'id': id,
     'name': name,
     'version': version,
@@ -941,6 +994,7 @@ class KernelPluginManifest {
     'skillsDir': ?skillsDir,
     if (mcpServers.isNotEmpty) 'mcpServers': mcpServers,
     if (actions.isNotEmpty) 'actions': [for (final a in actions) a.toJson()],
+    if (accounts case final acc?) 'accounts': acc.toJson(),
   };
 
   static List<String> _parseLegacyIds(Object? raw) {

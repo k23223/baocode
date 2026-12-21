@@ -4420,6 +4420,45 @@ class AppLocalizationsVi extends AppLocalizations {
   String get commonRefresh => 'Làm mới';
 
   @override
+  String get scmRefreshCurrentRepository => 'Refresh Current Repository Status';
+
+  @override
+  String get scmRescanProjectRepositories => 'Rescan Project Repositories';
+
+  @override
+  String get scmRescanningProjectRepositories =>
+      'Scanning project repositories…';
+
+  @override
+  String get scmRescanProjectRepositoriesTooltip =>
+      'Find Git repositories in the open project folders and update the repository list.';
+
+  @override
+  String scmRescanRepositoriesFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Found $count new repositories.',
+      one: 'Found 1 new repository.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get scmRescanRepositoriesUpToDate => 'Repository list is up to date.';
+
+  @override
+  String get scmRescanRepositoriesUpdated => 'Repository list updated.';
+
+  @override
+  String get scmRescanRepositoriesNone => 'No Git repositories found.';
+
+  @override
+  String scmRescanRepositoriesFailed(String error) {
+    return 'Could not rescan project repositories: $error';
+  }
+
+  @override
   String get commonMoreActions => 'Thao tác khác...';
 
   @override
@@ -15724,6 +15763,32 @@ class AppLocalizationsVi extends AppLocalizations {
   String get pluginsCapQuota => 'Hạn mức';
 
   @override
+  String get pluginsCapAccounts => 'Đa tài khoản';
+
+  @override
+  String get pluginsAccountUse => 'Dùng';
+
+  @override
+  String get pluginsAccountActive => 'Đang dùng';
+
+  @override
+  String get pluginsAccountRenameTitle => 'Đổi tên tài khoản';
+
+  @override
+  String get pluginsAccountRenamePlaceholder => 'Tên hiển thị tài khoản';
+
+  @override
+  String get pluginsAccountMoveUp => 'Di chuyển lên';
+
+  @override
+  String get pluginsAccountMoveDown => 'Di chuyển xuống';
+
+  @override
+  String pluginsAccountRemoveConfirm(String label) {
+    return 'Xóa tài khoản \"$label\"? Thông tin đăng nhập đã lưu trong BaoCode sẽ bị xóa.';
+  }
+
+  @override
   String get pluginsCapAuxiliary => 'Lời nhắc phụ';
 
   @override
@@ -15821,4 +15886,114 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get pluginsCapCatalog => 'Phiên';
+
+  @override
+  String get pluginsFilterAll => 'Tất cả';
+
+  @override
+  String get pluginsFilterEnabled => 'Đã bật';
+
+  @override
+  String get pluginsFilterAvailable => 'Có sẵn';
+
+  @override
+  String get pluginsSectionEnabled => 'Đã bật';
+
+  @override
+  String get pluginsEmptyEnabled => 'Chưa có plugin nào được bật.';
+
+  @override
+  String get pluginsClearSearch => 'Xóa tìm kiếm';
+
+  @override
+  String get pluginsCliPrerequisites => 'Yêu cầu';
+
+  @override
+  String get pluginsCliToolHeading => 'Công cụ dòng lệnh';
+
+  @override
+  String pluginsCliMissingTitle(String binary) {
+    return 'Không tìm thấy $binary';
+  }
+
+  @override
+  String get pluginsCliRecheck => 'Kiểm tra lại';
+
+  @override
+  String get pluginsCliSetupGuide => 'Hướng dẫn cài đặt & đăng nhập';
+
+  @override
+  String get pluginsAdvancedHeading => 'Tùy chọn nâng cao';
+
+  @override
+  String pluginsAdvancedCount(int count) {
+    return '$count tùy chọn';
+  }
+
+  @override
+  String get pluginsMoreInfoHeading => 'Thông tin thêm';
+
+  @override
+  String get pluginsInfoVersion => 'Phiên bản';
+
+  @override
+  String get pluginsInfoSource => 'Nguồn';
+
+  @override
+  String get pluginsInfoHomepage => 'Trang chủ';
+
+  @override
+  String get pluginsDefaultPathHint => 'Mặc định tìm trong PATH';
+
+  @override
+  String pluginsInstallSemantic(String name) {
+    return 'Cài đặt $name';
+  }
+
+  @override
+  String pluginsEnabledMissingCliToast(String name, String binary) {
+    return 'Đã bật $name, chưa tìm thấy $binary';
+  }
+
+  @override
+  String get pluginsToastConfigure => 'Thiết lập';
+
+  @override
+  String pluginsToastInstalled(String name) {
+    return 'Đã cài đặt $name';
+  }
+
+  @override
+  String pluginsToastUninstalled(String name) {
+    return 'Đã gỡ cài đặt $name';
+  }
+
+  @override
+  String get pluginsSandboxDangerHint =>
+      'Cho phép đọc hoặc ghi ngoài không gian làm việc và chạy lệnh không giới hạn.';
+
+  @override
+  String customizeSearchKind(String kind) {
+    return 'Tìm $kind…';
+  }
+
+  @override
+  String get customizeSaveIn => 'Lưu tại';
+
+  @override
+  String get customizeReadOnlyShort => 'Chỉ đọc';
+
+  @override
+  String get mcpConnectionHeading => 'Kết nối';
+
+  @override
+  String get mcpToolsHeading => 'Công cụ';
+
+  @override
+  String get stashResetFilters => 'Đặt lại';
+
+  @override
+  String stashListHint(String modifier) {
+    return 'Nhấn $modifier để chọn nhiều · Nhấn trạng thái để hoàn thành · Kéo để tham chiếu';
+  }
 }

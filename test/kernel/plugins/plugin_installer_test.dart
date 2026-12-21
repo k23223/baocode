@@ -866,116 +866,112 @@ void main() {
         forceMonochrome: true,
       )!;
       expect((overridden(16, Colors.black) as SvgPicture).colorFilter, isNull);
+
+      // Repeated lookups hit the resolved-icon cache; invalidating picks up
+      // on-disk updates (e.g. plugin reload or hot update).
+      final cachedA = buildPluginIcon(
+        const FilePluginIcon('./icon.svg', isSvg: true),
+        packageDir: devPlug.path,
+      );
+      final cachedB = buildPluginIcon(
+        const FilePluginIcon('./icon.svg', isSvg: true),
+        packageDir: devPlug.path,
+      );
+      expect(identical(cachedA, cachedB), isTrue);
+      expect((cachedA!(16, Colors.white) as SvgPicture).colorFilter, isNull);
+
+      File(p.join(devPlug.path, 'icon.svg')).writeAsStringSync(monoSvg);
+      invalidatePluginIconCache(devPlug.path);
+      final refreshed = buildPluginIcon(
+        const FilePluginIcon('./icon.svg', isSvg: true),
+        packageDir: devPlug.path,
+      );
+      expect(identical(cachedA, refreshed), isFalse);
+      expect(
+        (refreshed!(16, Colors.white) as SvgPicture).colorFilter,
+        const ColorFilter.mode(Colors.white, BlendMode.srcIn),
+      );
     });
 
-    test(
-      'updates a bundled install from its catalog remote source when available',
-      () async {
-        final saved = List.of(KernelRegistry.all);
-        addTearDown(() => KernelRegistry.use(saved));
+    test('updating a bundled install never pulls raw GitHub main and stays bundled', () async {
+      final saved = List.of(KernelRegistry.all);
+      addTearDown(() => KernelRegistry.use(saved));
 
-        final temp = Directory.systemTemp.createTempSync('kpm-update-test-');
-        addTearDown(() => temp.deleteSync(recursive: true));
+      final temp = Directory.systemTemp.createTempSync('kpm-update-test-');
+      addTearDown(() => temp.deleteSync(recursive: true));
 
-        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-        addTearDown(server.close);
-        server.listen((req) {
-          if (req.uri.path == '/repos/baocode-dev/baocode') {
-            req.response
-              ..headers.contentType = ContentType.json
-              ..write(jsonEncode({'default_branch': 'main'}))
-              ..close();
-            return;
-          }
-          if (req.uri.path == '/baocode-dev/baocode/tar.gz/main') {
-            final tar = _buildTarGz([
-              (
-                name: 'baocode-main/kernels/plugins/demo/package.json',
-                content: _pkgJson(id: 'demo', version: '2.0.0'),
-                typeFlag: 0x30,
-                linkName: '',
-              ),
-              (
-                name: 'baocode-main/kernels/plugins/demo/index.ts',
-                content: 'export default { createSession() { return {}; } };',
-                typeFlag: 0x30,
-                linkName: '',
-              ),
-            ]);
-            req.response
-              ..add(tar)
-              ..close();
-            return;
-          }
-          req.response
-            ..statusCode = HttpStatus.notFound
-            ..close();
-        });
+      var githubHits = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((req) {
+        githubHits++;
+        req.response
+          ..statusCode = HttpStatus.notFound
+          ..close();
+      });
 
-        final assets = _FakeAssets(
-          entries: const [
-            CatalogEntry(
-              id: 'demo',
-              name: '@baocode/kernel-demo',
-              label: 'Demo',
-              description: 'Demo',
-              source: 'bundled:demo',
-              remoteSource: 'github:baocode-dev/baocode/kernels/plugins/demo',
-              bundled: true,
-            ),
-          ],
-          onExtract: (id, destDir) async {
-            Directory(destDir).createSync(recursive: true);
-            File(p.join(destDir, 'package.json'))
-                .writeAsStringSync(_pkgJson(id: id, version: '0.1.0'));
-            File(p.join(destDir, 'index.ts')).writeAsStringSync(
-              'export default { createSession() { return {}; } };',
-            );
-          },
-        );
-        final kernelsDir = p.join(temp.path, 'kernels');
-        final bun = _FakeBun();
-        final base = 'http://127.0.0.1:${server.port}';
-        final installer = PluginInstaller(
-          kernelsDir: kernelsDir,
-          bunRuntime: bun,
-          runtimeAssets: assets,
-          client: HttpClient.new,
-          githubApiBaseUrl: base,
-          githubCodeloadBaseUrl: base,
-          environment: () async => const {},
-        );
-        final manager = IoKernelPluginManager(
-          secrets: MemorySecretStore(),
-          bun: bun,
-          kernelsDir: kernelsDir,
-          logsDir: p.join(temp.path, 'logs'),
-          runtimeAssets: assets,
-          installer: installer,
-          environment: () async => const {},
-        );
-        addTearDown(() async {
-          await manager.disposeAll();
-          manager.dispose();
-          bun.dispose();
-        });
+      var extractedVersion = '0.1.0';
+      final assets = _FakeAssets(
+        entries: const [
+          CatalogEntry(
+            id: 'demo',
+            name: '@baocode/kernel-demo',
+            label: 'Demo',
+            description: 'Demo',
+            source: 'bundled:demo',
+            remoteSource: 'github:baocode-dev/baocode/kernels/plugins/demo',
+            bundled: true,
+          ),
+        ],
+        onExtract: (id, destDir) async {
+          Directory(destDir).createSync(recursive: true);
+          File(p.join(destDir, 'package.json'))
+              .writeAsStringSync(_pkgJson(id: id, version: extractedVersion));
+          File(p.join(destDir, 'index.ts')).writeAsStringSync(
+            'export default { createSession() { return {}; } };',
+          );
+        },
+      );
+      final kernelsDir = p.join(temp.path, 'kernels');
+      final bun = _FakeBun();
+      final base = 'http://127.0.0.1:${server.port}';
+      final installer = PluginInstaller(
+        kernelsDir: kernelsDir,
+        bunRuntime: bun,
+        runtimeAssets: assets,
+        client: HttpClient.new,
+        githubApiBaseUrl: base,
+        githubCodeloadBaseUrl: base,
+        environment: () async => const {},
+      );
+      final manager = IoKernelPluginManager(
+        secrets: MemorySecretStore(),
+        bun: bun,
+        kernelsDir: kernelsDir,
+        logsDir: p.join(temp.path, 'logs'),
+        runtimeAssets: assets,
+        installer: installer,
+        environment: () async => const {},
+      );
+      addTearDown(() async {
+        await manager.disposeAll();
+        manager.dispose();
+        bun.dispose();
+      });
 
-        await manager.initialize();
-        final initial = await manager.install(
-          const BundledPluginSource('demo'),
-        );
-        expect(initial.version, '0.1.0');
-        expect(initial.source, 'bundled:demo');
+      await manager.initialize();
+      final initial = await manager.install(const BundledPluginSource('demo'));
+      expect(initial.version, '0.1.0');
+      expect(initial.source, 'bundled:demo');
+      expect(initial.resolvedRef, startsWith('bundled:api1:'));
 
-        final updated = await manager.update('demo');
-        expect(updated.version, '2.0.0');
-        expect(
-          updated.source,
-          'github:baocode-dev/baocode/kernels/plugins/demo',
-        );
-        expect(updated.resolvedRef, 'main');
-      },
-    );
+      extractedVersion = '0.2.0';
+      final updated = await manager.update('demo');
+      expect(githubHits, 0);
+      expect(updated.version, '0.2.0');
+      expect(updated.source, 'bundled:demo');
+      expect(updated.resolvedRef, startsWith('bundled:api1:'));
+    });
 
     test('rejects update that changes plugin id, ignores unknown updateConfig, and honors missing explicit binaryPath', () async {
       final saved = List.of(KernelRegistry.all);
@@ -1106,7 +1102,7 @@ void main() {
     });
 
     test(
-      'validates real kernels/catalog.json and icons for all 18 plugins',
+      'validates real kernels/catalog.json and icons for all official plugins',
       () async {
         final saved = List.of(KernelRegistry.all);
         addTearDown(() => KernelRegistry.use(saved));
@@ -1138,19 +1134,13 @@ void main() {
         });
 
         await manager.initialize();
-        expect(manager.catalog, hasLength(19));
-        expect(manager.catalog.first.id, 'codex');
-        expect(manager.catalog[2].id, 'antigravity');
-        expect(manager.catalog[9].id, 'acp-generic');
+        expect(manager.catalog, hasLength(2));
+        expect(manager.catalog.map((e) => e.id), ['codex', 'antigravity']);
         for (final entry in manager.catalog) {
           expect(entry.bundled, isTrue, reason: entry.id);
           expect(entry.source, 'bundled:${entry.id}', reason: entry.id);
-          expect(
-            entry.remoteSource,
-            'github:baocode-dev/baocode/kernels/plugins/${entry.id}',
-            reason: entry.id,
-          );
-          expect(entry.updateSource, entry.remoteSource, reason: entry.id);
+          expect(entry.remoteSource, isNull, reason: entry.id);
+          expect(entry.updateSource, isNull, reason: entry.id);
           final iconBuilder = manager.catalogIconOf(entry);
           expect(
             iconBuilder,

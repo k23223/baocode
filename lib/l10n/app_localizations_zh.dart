@@ -4129,6 +4129,38 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonRefresh => '刷新';
 
   @override
+  String get scmRefreshCurrentRepository => '刷新当前仓库状态';
+
+  @override
+  String get scmRescanProjectRepositories => '重新扫描项目仓库';
+
+  @override
+  String get scmRescanningProjectRepositories => '正在扫描项目仓库…';
+
+  @override
+  String get scmRescanProjectRepositoriesTooltip =>
+      '重新查找当前项目目录中的 Git 仓库，更新仓库列表。';
+
+  @override
+  String scmRescanRepositoriesFound(int count) {
+    return '发现 $count 个新仓库。';
+  }
+
+  @override
+  String get scmRescanRepositoriesUpToDate => '仓库列表已是最新。';
+
+  @override
+  String get scmRescanRepositoriesUpdated => '仓库列表已更新。';
+
+  @override
+  String get scmRescanRepositoriesNone => '未发现 Git 仓库。';
+
+  @override
+  String scmRescanRepositoriesFailed(String error) {
+    return '无法重新扫描项目仓库：$error';
+  }
+
+  @override
   String get commonMoreActions => '更多操作...';
 
   @override
@@ -14785,6 +14817,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pluginsCapQuota => '配额';
 
   @override
+  String get pluginsCapAccounts => '多账号';
+
+  @override
+  String get pluginsAccountUse => '使用';
+
+  @override
+  String get pluginsAccountActive => '当前';
+
+  @override
+  String get pluginsAccountRenameTitle => '重命名账号';
+
+  @override
+  String get pluginsAccountRenamePlaceholder => '账号备注名';
+
+  @override
+  String get pluginsAccountMoveUp => '上移';
+
+  @override
+  String get pluginsAccountMoveDown => '下移';
+
+  @override
+  String pluginsAccountRemoveConfirm(String label) {
+    return '确定移除账号「$label」吗？BaoCode 中保存的该账号凭据将被删除。';
+  }
+
+  @override
   String get pluginsCapAuxiliary => '辅助提示';
 
   @override
@@ -14882,4 +14940,113 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pluginsCapCatalog => '会话列表';
+
+  @override
+  String get pluginsFilterAll => '全部';
+
+  @override
+  String get pluginsFilterEnabled => '已启用';
+
+  @override
+  String get pluginsFilterAvailable => '可安装';
+
+  @override
+  String get pluginsSectionEnabled => '已启用';
+
+  @override
+  String get pluginsEmptyEnabled => '暂无已启用的插件。';
+
+  @override
+  String get pluginsClearSearch => '清除搜索';
+
+  @override
+  String get pluginsCliPrerequisites => '前置条件';
+
+  @override
+  String get pluginsCliToolHeading => '命令行工具';
+
+  @override
+  String pluginsCliMissingTitle(String binary) {
+    return '未检测到 $binary';
+  }
+
+  @override
+  String get pluginsCliRecheck => '重新检测';
+
+  @override
+  String get pluginsCliSetupGuide => '安装与登录说明';
+
+  @override
+  String get pluginsAdvancedHeading => '高级选项';
+
+  @override
+  String pluginsAdvancedCount(int count) {
+    return '$count 项';
+  }
+
+  @override
+  String get pluginsMoreInfoHeading => '更多信息';
+
+  @override
+  String get pluginsInfoVersion => '版本';
+
+  @override
+  String get pluginsInfoSource => '来源';
+
+  @override
+  String get pluginsInfoHomepage => '主页';
+
+  @override
+  String get pluginsDefaultPathHint => '默认从 PATH 查找';
+
+  @override
+  String pluginsInstallSemantic(String name) {
+    return '安装 $name';
+  }
+
+  @override
+  String pluginsEnabledMissingCliToast(String name, String binary) {
+    return '已启用 $name，尚未检测到 $binary';
+  }
+
+  @override
+  String get pluginsToastConfigure => '去设置';
+
+  @override
+  String pluginsToastInstalled(String name) {
+    return '已安装 $name';
+  }
+
+  @override
+  String pluginsToastUninstalled(String name) {
+    return '已卸载 $name';
+  }
+
+  @override
+  String get pluginsSandboxDangerHint => '将允许智能体读写工作区外的任意文件并无限制执行命令。';
+
+  @override
+  String customizeSearchKind(String kind) {
+    return '搜索$kind…';
+  }
+
+  @override
+  String get customizeSaveIn => '保存位置';
+
+  @override
+  String get customizeReadOnlyShort => '只读';
+
+  @override
+  String get mcpConnectionHeading => '连接状态';
+
+  @override
+  String get mcpToolsHeading => '工具';
+
+  @override
+  String get stashResetFilters => '重置';
+
+  @override
+  String stashListHint(String modifier) {
+    return '$modifier 点击多选 · 点击左侧图标快速完成 · 拖拽条目到输入框可引用';
+  }
 }

@@ -21,6 +21,8 @@ import 'bots/bots.dart';
 import 'browser/browser_bridge.dart';
 import 'browser/browser_tools.dart' show BrowserHistory;
 import 'chat/composer/composer_files.dart' show ComposerFile, pastedAsPicture;
+import 'chat/composer/session_model_picker.dart'
+    show ModelPickerRailOrderSetting;
 import 'chat/chat_width.dart';
 import 'chat/chat_word_wrap.dart';
 import 'chat/reply_scroll.dart';
@@ -167,6 +169,7 @@ import 'workbench.dart';
 import 'workspace/editor_launcher.dart';
 import 'workspace/agent_title.dart';
 import 'workspace/main_window.dart';
+import 'workspace/pane_widths.dart';
 import 'workspace/preference_store.dart';
 import 'workspace/window_controls.dart';
 import 'workspace/welcome.dart';
@@ -284,6 +287,7 @@ Future<void> main(List<String> arguments) async {
           bun: BunRuntime.instance,
           readLocale: () =>
               (locale.locale ?? AppLocale.systemLocale()).toLanguageTag(),
+          autoCheckRegistry: !kDebugMode,
         )..remoteBridge = RemotePluginHost.instance;
     unawaited(
       pluginManager
@@ -635,6 +639,23 @@ void followSettingsFiles(SettingsFiles files) {
           debugPrint('${ResumeAfterResetSetting.settingKey} not kept: $error');
         }),
   );
+  // Order of the model picker's left source rail, set by dragging rows.
+  ModelPickerRailOrderSetting.current = () => ModelPickerRailOrderSetting.parse(
+    files.settings[ModelPickerRailOrderSetting.settingKey],
+  );
+  ModelPickerRailOrderSetting.changes = files.settings;
+  ModelPickerRailOrderSetting.write = (order) => unawaited(
+    files.settings
+        .update(
+          ModelPickerRailOrderSetting.settingKey,
+          order.isEmpty ? null : order,
+        )
+        .catchError((Object error) {
+          debugPrint(
+            '${ModelPickerRailOrderSetting.settingKey} not kept: $error',
+          );
+        }),
+  );
   // A message edited and sent again: whether the files changed after it
   // go back, asked unless set (there, or in its prompt).
   RewindFilesSetting.current = () =>
@@ -719,6 +740,8 @@ void followSettingsFiles(SettingsFiles files) {
   ClaudeCodeKernel.modelCache = files.storage;
   // Whether the welcome to setting a model up has shown by itself.
   ModelWelcome.storage = files.storage;
+  // The widths dragged to in Customize and Plugins.
+  PaneWidths.storage = files.storage;
   // Audits `~/.claude/settings.json` and inherited env vars for external
   // takeover/override entries; never modifies the file unless the user
   // explicitly chooses to restore defaults, and keeps the cached Claude Code

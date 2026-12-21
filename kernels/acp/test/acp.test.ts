@@ -1187,4 +1187,907 @@ describe("@baocode/kernel-acp", () => {
     expect(client.isClosed).toBe(true);
     expect(typeof (await client.exited)).toBe("number");
   });
+
+  test("bridges sdkServers via loopback HTTP, reuses across load->new, emits mcpServers status/refresh, and closes on release/dispose", async () => {
+    const dir = makeTempDir("baocode-acp-sdkmcp-");
+    const logFile = join(dir, "sdkmcp.log");
+    const agentScript = join(dir, "sdkmcp-agent.ts");
+    writeFileSync(
+      agentScript,
+      `
+      import { appendFileSync } from "node:fs";
+      let sessionMcp: any[] = [];
+      const send = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\\n");
+      const dec = new TextDecoder();
+      let buf = "";
+      process.stdin.on("data", (c: Uint8Array) => {
+        buf += dec.decode(c, { stream: true });
+        for (let i = buf.indexOf("\\n"); i !== -1; i = buf.indexOf("\\n")) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line) continue;
+          const msg = JSON.parse(line);
+          appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ method: msg.method, mcpServers: msg.params?.mcpServers }) + "\\n");
+          if (msg.method === "initialize") {
+            send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+          } else if (msg.method === "session/load") {
+            send({ jsonrpc: "2.0", id: msg.id, error: { code: -32004, message: "not found" } });
+          } else if (msg.method === "session/new") {
+            sessionMcp = msg.params?.mcpServers ?? [];
+            send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "s-mcp" } });
+          } else if (msg.method === "session/prompt") {
+            void (async () => {
+              const bao = sessionMcp.find((s) => s.name === "baocode");
+              const auth = bao?.headers?.find((h: any) => h.name === "Authorization")?.value ?? "";
+              const r = await fetch(bao.url, {
+                method: "POST",
+                headers: { Authorization: auth, "content-type": "application/json" },
+                body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+              });
+              const body = await r.json();
+              send({
+                jsonrpc: "2.0",
+                method: "session/update",
+                params: { sessionId: "s-mcp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(body) } } },
+              });
+              send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+            })();
+          }
+        }
+      });
+      process.stdin.resume();
+      `,
+    );
+
+    const mcpCalls: Array<{ server: string; instanceId?: string }> = [];
+    const { ctx: host } = makeHostCtx();
+    host.mcpCall = async (server, message, instanceId) => {
+      mcpCalls.push({ server, instanceId });
+      return { jsonrpc: "2.0", id: message.id, result: { tools: ["ping"] } };
+    };
+
+    const kernel = createAcpKernel({
+      id: "sdkmcp",
+      binary: "sdkmcp",
+      resolveLaunch: (_ctx, cwd) => ({ command: process.execPath, args: ["run", agentScript], cwd }),
+    });
+    const events: KernelEvent[] = [];
+    const states: KernelStatePatch[] = [];
+    const emit = createSessionEmitter((e) => events.push(e), (s) => states.push(s));
+    const session = await kernel.createSession(
+      makeSessionCtx({
+        instanceId: "inst-remote-1",
+        cwd: dir,
+        resume: { id: "missing-id", title: "old", updatedAt: 0, cwd: dir },
+        host,
+        emit,
+        mcpServers: [{ name: "remote-http", type: "http", url: "http://127.0.0.1:18888/mcp" }],
+        sdkServers: ["baocode"],
+      }),
+    );
+
+    // Pre-start refresh reports pending without spawning
+    const preRefresh = await session.mcp!({ action: "refresh" }) as { servers: Array<{ name: string; status: string }> };
+    expect(preRefresh.servers.map((s) => `${s.name}:${s.status}`)).toEqual([
+      "remote-http:pending",
+      "baocode:pending",
+    ]);
+
+    await session.send({ id: "t1", text: "hi" }, emit);
+    expect(mcpCalls).toEqual([{ server: "baocode", instanceId: "inst-remote-1" }]);
+    const reply = events
+      .filter((e): e is Extract<KernelEvent, { type: "textDelta" }> => e.type === "textDelta")
+      .map((e) => e.text)
+      .join("");
+    expect(JSON.parse(reply)).toEqual({ jsonrpc: "2.0", id: 1, result: { tools: ["ping"] } });
+
+    const calls = readFileSync(logFile, "utf-8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as { method: string; mcpServers?: Array<{ name: string; url: string; headers: Array<{ name: string; value: string }> }> });
+    const loadBao = calls.find((c) => c.method === "session/load")!.mcpServers!.find((s) => s.name === "baocode")!;
+    const newBao = calls.find((c) => c.method === "session/new")!.mcpServers!.find((s) => s.name === "baocode")!;
+    expect(loadBao.url).toBe(newBao.url);
+
+    // State patch and post-start refresh report connected
+    const connectedPatch = [...states].reverse().find((s) => s.mcpServers)?.mcpServers ?? [];
+    expect(connectedPatch.map((s) => `${s.name}:${s.status}`)).toEqual([
+      "remote-http:connected",
+      "baocode:connected",
+    ]);
+
+    // release() closes the local loopback endpoint
+    await session.release!();
+    await expect(fetch(newBao.url, { method: "POST", body: "{}" })).rejects.toThrow();
+
+    await session.dispose!();
+  });
+
+  test("fs/read_text_file allows canonicalized brief/handoff roots while keeping writes, terminals, and symlink escapes blocked", async () => {
+    const outer = makeTempDir("baocode-acp-readroots-");
+    const workDir = join(outer, "work");
+    const claudeDir = join(outer, "claude-home");
+    const skillDir = join(outer, "skills-ext", "my-skill");
+    const skillsRoot = join(outer, "staged-skills");
+    const readableDir = join(outer, "extra-readable");
+    const extraDir = join(outer, "extra-dir");
+    const memoryDir = join(outer, "memory");
+    const handoffDir = join(outer, "handoff");
+    const secretDir = join(outer, "secret");
+    for (const d of [workDir, claudeDir, skillDir, skillsRoot, readableDir, extraDir, memoryDir, handoffDir, secretDir]) {
+      mkdirSync(d, { recursive: true });
+    }
+    const briefFile = join(claudeDir, "CLAUDE.md");
+    const siblingSecret = join(claudeDir, "credentials.json");
+    const skillFile = join(skillDir, "SKILL.md");
+    const skillSibling = join(skillDir, "helper.sh");
+    const stagedSkill = join(skillsRoot, "deploy", "SKILL.md");
+    mkdirSync(join(skillsRoot, "deploy"), { recursive: true });
+    const readableFile = join(readableDir, "ref.txt");
+    const dirFile = join(extraDir, "info.txt");
+    const memFile = join(memoryDir, "MEMORY.md");
+    const handoffFile = join(handoffDir, "transcript.md");
+    const secretFile = join(secretDir, "top.txt");
+    writeFileSync(briefFile, "claude-rule");
+    writeFileSync(siblingSecret, "cred-secret");
+    writeFileSync(skillFile, "skill-body");
+    writeFileSync(skillSibling, "helper-body");
+    writeFileSync(stagedSkill, "staged-body");
+    writeFileSync(readableFile, "readable-body");
+    writeFileSync(dirFile, "dir-body");
+    writeFileSync(memFile, "mem-body");
+    writeFileSync(handoffFile, "handoff-body");
+    writeFileSync(secretFile, "nope");
+    // Symlink escape inside allowed skill directory must fail closed.
+    const skillEscape = join(skillDir, "escape.txt");
+    symlinkSync(secretFile, skillEscape);
+
+    const agentScript = join(outer, "rr-agent.ts");
+    writeFileSync(
+      agentScript,
+      `
+      let nextReq = 0;
+      const pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>();
+      const send = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\\n");
+      const req = (method: string, params: unknown) =>
+        new Promise((resolve, reject) => {
+          const id = ++nextReq;
+          pending.set(id, { resolve, reject });
+          send({ jsonrpc: "2.0", id, method, params });
+        });
+      const probe = async (method: string, params: unknown) => {
+        try { return { ok: true, res: await req(method, params) }; }
+        catch (err: any) { return { ok: false, code: err?.code }; }
+      };
+      const dec = new TextDecoder();
+      let buf = "";
+      process.stdin.on("data", (c: Uint8Array) => {
+        buf += dec.decode(c, { stream: true });
+        for (let i = buf.indexOf("\\n"); i !== -1; i = buf.indexOf("\\n")) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line) continue;
+          const msg = JSON.parse(line);
+          if (!msg.method && typeof msg.id === "number") {
+            const p = pending.get(msg.id);
+            pending.delete(msg.id);
+            msg.error ? p?.reject(msg.error) : p?.resolve(msg.result);
+            continue;
+          }
+          if (msg.method === "initialize") send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } });
+          else if (msg.method === "session/new") send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "s" } });
+          else if (msg.method === "session/prompt") {
+            void (async () => {
+              const results = {
+                briefFile: await probe("fs/read_text_file", { path: ${JSON.stringify(briefFile)} }),
+                siblingSecret: await probe("fs/read_text_file", { path: ${JSON.stringify(siblingSecret)} }),
+                skillFile: await probe("fs/read_text_file", { path: ${JSON.stringify(skillFile)} }),
+                skillSibling: await probe("fs/read_text_file", { path: ${JSON.stringify(skillSibling)} }),
+                stagedSkill: await probe("fs/read_text_file", { path: ${JSON.stringify(stagedSkill)} }),
+                readableFile: await probe("fs/read_text_file", { path: ${JSON.stringify(readableFile)} }),
+                dirFile: await probe("fs/read_text_file", { path: ${JSON.stringify(dirFile)} }),
+                memFile: await probe("fs/read_text_file", { path: ${JSON.stringify(memFile)} }),
+                handoffFile: await probe("fs/read_text_file", { path: ${JSON.stringify(handoffFile)} }),
+                skillEscape: await probe("fs/read_text_file", { path: ${JSON.stringify(skillEscape)} }),
+                secretFile: await probe("fs/read_text_file", { path: ${JSON.stringify(secretFile)} }),
+                writeSkill: await probe("fs/write_text_file", { path: ${JSON.stringify(skillFile)}, content: "pwn" }),
+                writeBrief: await probe("fs/write_text_file", { path: ${JSON.stringify(briefFile)}, content: "pwn" }),
+                termSkill: await probe("terminal/create", { command: "true", cwd: ${JSON.stringify(skillDir)} }),
+              };
+              send({
+                jsonrpc: "2.0",
+                method: "session/update",
+                params: { sessionId: "s", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(results) } } },
+              });
+              send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+            })();
+          }
+        }
+      });
+      process.stdin.resume();
+      `,
+    );
+
+    const kernel = createAcpKernel({
+      id: "rr",
+      binary: "rr",
+      resolveLaunch: (_ctx, cwd) => ({ command: process.execPath, args: ["run", agentScript], cwd }),
+    });
+    const { ctx: host } = makeHostCtx();
+    const events: KernelEvent[] = [];
+    const emit = createSessionEmitter((e) => events.push(e), () => {});
+    const session = await kernel.createSession(
+      makeSessionCtx({
+        instanceId: "rr-1",
+        cwd: workDir,
+        host,
+        emit,
+        handoffDir,
+        brief: {
+          files: [{ path: briefFile, type: "user", text: "claude-rule" }],
+          skills: [{ name: "my-skill", text: "- my-skill", path: skillFile }],
+          skillsDirectory: skillsRoot,
+          readable: [readableDir],
+          directories: [extraDir],
+          autoMemoryDir: memoryDir,
+        },
+      }),
+    );
+    await session.send({ id: "t1", text: "probe" }, emit);
+    await session.dispose!();
+
+    const text = events
+      .filter((e): e is Extract<KernelEvent, { type: "textDelta" }> => e.type === "textDelta")
+      .map((e) => e.text)
+      .join("");
+    const res = JSON.parse(text) as Record<string, { ok: boolean; res?: { content: string } }>;
+    expect(res.briefFile).toEqual({ ok: true, res: { content: "claude-rule" } });
+    expect(res.siblingSecret.ok).toBe(false);
+    expect(res.skillFile).toEqual({ ok: true, res: { content: "skill-body" } });
+    expect(res.skillSibling).toEqual({ ok: true, res: { content: "helper-body" } });
+    expect(res.stagedSkill).toEqual({ ok: true, res: { content: "staged-body" } });
+    expect(res.readableFile).toEqual({ ok: true, res: { content: "readable-body" } });
+    expect(res.dirFile).toEqual({ ok: true, res: { content: "dir-body" } });
+    expect(res.memFile).toEqual({ ok: true, res: { content: "mem-body" } });
+    expect(res.handoffFile).toEqual({ ok: true, res: { content: "handoff-body" } });
+    expect(res.skillEscape.ok).toBe(false);
+    expect(res.secretFile.ok).toBe(false);
+    expect(res.writeSkill.ok).toBe(false);
+    expect(res.writeBrief.ok).toBe(false);
+    expect(res.termSkill.ok).toBe(false);
+    expect(readFileSync(skillFile, "utf-8")).toBe("skill-body");
+    expect(readFileSync(briefFile, "utf-8")).toBe("claude-rule");
+
+    // ownPrompt: true gates brief.files/skills/skillsDirectory/autoMemoryDir while keeping readable/directories/handoffDir.
+    const ownEvents: KernelEvent[] = [];
+    const ownEmit = createSessionEmitter((e) => ownEvents.push(e), () => {});
+    const ownSession = await kernel.createSession(
+      makeSessionCtx({
+        instanceId: "rr-own",
+        cwd: workDir,
+        host,
+        emit: ownEmit,
+        handoffDir,
+        brief: {
+          ownPrompt: true,
+          files: [{ path: briefFile, type: "user", text: "claude-rule" }],
+          skills: [{ name: "my-skill", text: "- my-skill", path: skillFile }],
+          skillsDirectory: skillsRoot,
+          readable: [readableDir],
+          directories: [extraDir],
+          autoMemoryDir: memoryDir,
+        },
+      }),
+    );
+    await ownSession.send({ id: "t-own", text: "probe" }, ownEmit);
+    await ownSession.dispose!();
+    const ownText = ownEvents
+      .filter((e): e is Extract<KernelEvent, { type: "textDelta" }> => e.type === "textDelta")
+      .map((e) => e.text)
+      .join("");
+    const ownRes = JSON.parse(ownText) as Record<string, { ok: boolean; res?: { content: string } }>;
+    expect(ownRes.briefFile.ok).toBe(false);
+    expect(ownRes.skillFile.ok).toBe(false);
+    expect(ownRes.skillSibling.ok).toBe(false);
+    expect(ownRes.stagedSkill.ok).toBe(false);
+    expect(ownRes.memFile.ok).toBe(false);
+    expect(ownRes.readableFile).toEqual({ ok: true, res: { content: "readable-body" } });
+    expect(ownRes.dirFile).toEqual({ ok: true, res: { content: "dir-body" } });
+    expect(ownRes.handoffFile).toEqual({ ok: true, res: { content: "handoff-body" } });
+  });
+
+  test("brief.commands grants read access to manual skill dirs and exact command files only", async () => {
+    const outer = makeTempDir("baocode-acp-commands-");
+    const workDir = join(outer, "work");
+    const manualSkillDir = join(outer, "manual-skill");
+    const manualSkillFile = join(manualSkillDir, "SKILL.md");
+    const manualSkillHelper = join(manualSkillDir, "ref.md");
+    const commandsDir = join(outer, "commands-dir");
+    const cmdFile = join(commandsDir, "review.md");
+    const cmdSibling = join(commandsDir, "secret.md");
+    mkdirSync(workDir, { recursive: true });
+    mkdirSync(manualSkillDir, { recursive: true });
+    mkdirSync(commandsDir, { recursive: true });
+    writeFileSync(manualSkillFile, "manual-skill-body");
+    writeFileSync(manualSkillHelper, "manual-helper-body");
+    writeFileSync(cmdFile, "cmd-body");
+    writeFileSync(cmdSibling, "cmd-secret");
+
+    const agentScript = join(outer, "cmd-probe-agent.ts");
+    writeFileSync(
+      agentScript,
+      `
+      let nextReq = 0;
+      const pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>();
+      const send = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\\n");
+      const req = (method: string, params: unknown) =>
+        new Promise((resolve, reject) => {
+          const id = ++nextReq;
+          pending.set(id, { resolve, reject });
+          send({ jsonrpc: "2.0", id, method, params });
+        });
+      const probe = async (method: string, params: unknown) => {
+        try { return { ok: true, res: await req(method, params) }; }
+        catch (err: any) { return { ok: false, code: err?.code }; }
+      };
+      const dec = new TextDecoder();
+      let buf = "";
+      process.stdin.on("data", (c: Uint8Array) => {
+        buf += dec.decode(c, { stream: true });
+        for (;;) {
+          const nl = buf.indexOf("\\n");
+          if (nl === -1) break;
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          const msg = JSON.parse(line);
+          if (msg.id !== undefined && !msg.method) {
+            const p = pending.get(msg.id);
+            if (p) {
+              pending.delete(msg.id);
+              if (msg.error) p.reject(msg.error); else p.resolve(msg.result);
+            }
+            continue;
+          }
+          if (msg.method === "initialize") {
+            send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } });
+          } else if (msg.method === "session/new") {
+            send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "s-cmd" } });
+          } else if (msg.method === "session/prompt") {
+            void (async () => {
+              const results = {
+                manualSkillFile: await probe("fs/read_text_file", { path: ${JSON.stringify(manualSkillFile)} }),
+                manualSkillHelper: await probe("fs/read_text_file", { path: ${JSON.stringify(manualSkillHelper)} }),
+                cmdFile: await probe("fs/read_text_file", { path: ${JSON.stringify(cmdFile)} }),
+                cmdSibling: await probe("fs/read_text_file", { path: ${JSON.stringify(cmdSibling)} }),
+              };
+              send({
+                jsonrpc: "2.0",
+                method: "session/update",
+                params: {
+                  sessionId: "s-cmd",
+                  update: {
+                    sessionUpdate: "agent_message_chunk",
+                    content: { type: "text", text: JSON.stringify(results) },
+                  },
+                },
+              });
+              send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+            })();
+          }
+        }
+      });
+      process.stdin.resume();
+      `,
+    );
+
+    const kernel = createAcpKernel({
+      id: "cmd-probe",
+      binary: "cmd-probe",
+      resolveLaunch: (_ctx, cwd) => ({ command: process.execPath, args: ["run", agentScript], cwd }),
+    });
+    const { ctx: host } = makeHostCtx();
+    const events: KernelEvent[] = [];
+    const emit = createSessionEmitter((e) => events.push(e), () => {});
+    const session = await kernel.createSession(
+      makeSessionCtx({
+        instanceId: "cmd-1",
+        cwd: workDir,
+        host,
+        emit,
+        brief: {
+          files: [],
+          skills: [],
+          commands: [
+            { name: "manual", path: manualSkillFile, isSkill: true },
+            { name: "review", path: cmdFile, isSkill: false },
+          ],
+        },
+      }),
+    );
+    await session.send({ id: "t1", text: "probe" }, emit);
+    await session.dispose!();
+
+    const text = events
+      .filter((e): e is Extract<KernelEvent, { type: "textDelta" }> => e.type === "textDelta")
+      .map((e) => e.text)
+      .join("");
+    const res = JSON.parse(text) as Record<string, { ok: boolean; res?: { content: string } }>;
+    expect(res.manualSkillFile).toEqual({ ok: true, res: { content: "manual-skill-body" } });
+    expect(res.manualSkillHelper).toEqual({ ok: true, res: { content: "manual-helper-body" } });
+    expect(res.cmdFile).toEqual({ ok: true, res: { content: "cmd-body" } });
+    expect(res.cmdSibling.ok).toBe(false);
+  });
+
+  test("parses expanded ACP TurnUsage, tracks usage_update cost deltas without double-counting, and respects resumed baseline", async () => {
+    const dir = makeTempDir("baocode-acp-usage-");
+    const agentScript = join(dir, "usage-agent.ts");
+    writeFileSync(
+      agentScript,
+      `
+      let turn = 0;
+      const send = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\\n");
+      const upd = (u: Record<string, unknown>) =>
+        send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s-u", update: u } });
+      const dec = new TextDecoder();
+      let buf = "";
+      process.stdin.on("data", (c: Uint8Array) => {
+        buf += dec.decode(c, { stream: true });
+        for (let i = buf.indexOf("\\n"); i !== -1; i = buf.indexOf("\\n")) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (!line) continue;
+          const msg = JSON.parse(line);
+          if (msg.method === "initialize") {
+            send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+          } else if (msg.method === "session/load") {
+            // Replayed cumulative baseline cost before any new turn.
+            upd({ sessionUpdate: "usage_update", size: 100000, used: 2000, cost: { amount: 0.40, currency: "USD" } });
+            send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: msg.params.sessionId } });
+          } else if (msg.method === "session/new") {
+            send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "s-u" } });
+          } else if (msg.method === "session/prompt") {
+            turn++;
+            if (turn === 1) {
+              // Both usage_update tokens+cost and result.usage+result.cost -> result wins (no double-count).
+              upd({ sessionUpdate: "usage_update", size: 100000, used: 2500, cost: { amount: 0.50, currency: "USD" }, inputTokens: 999, outputTokens: 999 });
+              send({
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: {
+                  stopReason: "end_turn",
+                  usage: {
+                    inputTokens: 100,
+                    outputTokens: 40,
+                    cachedReadTokens: 25,
+                    cachedWriteTokens: 10,
+                    thoughtTokens: 15,
+                    totalTokens: 175,
+                    cost: { amount: 0.08, currency: "usd" },
+                    model: "gemini-2.5-pro",
+                  },
+                },
+              });
+            } else if (turn === 2) {
+              // No result.usage tokens or cost -> fall back to accumulated usage_update tokens and cumulative cost delta (0.50 -> 0.55 -> 0.62 = 0.12).
+              upd({ sessionUpdate: "usage_update", size: 100000, used: 3000, cost: { amount: 0.55, currency: "USD" }, input_tokens: 50, output_tokens: 10, cache_read_input_tokens: 5 });
+              upd({ sessionUpdate: "usage_update", size: 100000, used: 3200, cost: { amount: 0.62 }, usage: { input_tokens: 30, output_tokens: 20, reasoning_tokens: 7, cache_creation_input_tokens: 4 } });
+              send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn", model: "<synthetic>" } });
+            } else if (turn === 3) {
+              // _meta.usage + non-USD cost ignored + reset cumulative cost drop (0.62 -> 0.03 = delta 0.03).
+              upd({ sessionUpdate: "usage_update", size: 100000, used: 500, cost: { amount: 0.99, currency: "EUR" } });
+              upd({ sessionUpdate: "usage_update", size: 100000, used: 600, cost: { amount: 0.03, currency: "USD" } });
+              send({
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: {
+                  stopReason: "end_turn",
+                  cost: { amount: 5.0, currency: "EUR" },
+                  _meta: { usage: { input_tokens: 12, output_tokens: 8, model: "default" } },
+                },
+              });
+            } else {
+              // Context snapshots (size + totalTokens, with or without used, no breakdown) and no result.usage -> usage omitted (not summed).
+              upd({ sessionUpdate: "usage_update", size: 100000, totalTokens: 700 });
+              upd({ sessionUpdate: "usage_update", size: 200000, used: 12000, totalTokens: 12000 });
+              upd({ sessionUpdate: "usage_update", size: 200000, used: 12000, totalTokens: 12000 });
+              send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+            }
+          }
+        }
+      });
+      process.stdin.resume();
+      `,
+    );
+
+    const kernel = createAcpKernel({
+      id: "usage-test",
+      binary: "usage-test",
+      resolveLaunch: (_ctx, cwd) => ({ command: process.execPath, args: ["run", agentScript], cwd }),
+    });
+    const { ctx: host } = makeHostCtx();
+    const events: KernelEvent[] = [];
+    const emit = createSessionEmitter((e) => events.push(e), () => {});
+    const session = await kernel.createSession(
+      makeSessionCtx({
+        instanceId: "u-1",
+        cwd: dir,
+        resume: { id: "s-u", title: "prior", updatedAt: 0, cwd: dir },
+        host,
+        emit,
+      }),
+    );
+
+    await session.send({ id: "t1", text: "1" }, emit);
+    await session.send({ id: "t2", text: "2" }, emit);
+    await session.send({ id: "t3", text: "3" }, emit);
+    await session.send({ id: "t4", text: "4" }, emit);
+    await session.dispose!();
+
+    const ended = events.filter(
+      (e): e is Extract<KernelEvent, { type: "turnEnded" }> => e.type === "turnEnded",
+    );
+    expect(ended[0].usage).toEqual({
+      inputTokens: 100,
+      outputTokens: 40,
+      cacheReadTokens: 25,
+      cacheCreationTokens: 10,
+      reasoningTokens: 15,
+      totalTokens: 175,
+      costUsd: 0.08,
+      model: "gemini-2.5-pro",
+    });
+
+    expect(ended[1].usage?.inputTokens).toBe(80);
+    expect(ended[1].usage?.outputTokens).toBe(30);
+    expect(ended[1].usage?.cacheReadTokens).toBe(5);
+    expect(ended[1].usage?.cacheCreationTokens).toBe(4);
+    expect(ended[1].usage?.reasoningTokens).toBe(7);
+    expect(ended[1].usage?.costUsd).toBeCloseTo(0.12, 10);
+    expect("model" in (ended[1].usage ?? {})).toBe(false);
+
+    expect(ended[2].usage?.inputTokens).toBe(12);
+    expect(ended[2].usage?.outputTokens).toBe(8);
+    expect(ended[2].usage?.costUsd).toBeCloseTo(0.03, 10);
+    expect("model" in (ended[2].usage ?? {})).toBe(false);
+
+    expect(ended[3].usage).toBeUndefined();
+    expect("usage" in ended[3]).toBe(false);
+
+    const statsCosts = events
+      .filter((e): e is Extract<KernelEvent, { type: "stats" }> => e.type === "stats")
+      .map((e) => e.stats.costUsd);
+    expect(statsCosts).toEqual([0.4, 0.5, 0.55, 0.62, 0.03]);
+  });
+
+  test("disablesBuiltinTools advertises false fs/terminal caps, rejects fs/terminal calls, and preserves tool images", async () => {
+    const dir = makeTempDir();
+    const resultFile = join(dir, "remote-caps-result.json");
+    const agentScript = join(dir, "remote-caps-agent.ts");
+    writeFileSync(
+      agentScript,
+      `
+import { writeFileSync } from "node:fs";
+const decoder = new TextDecoder();
+let buf = "";
+let nextId = 0;
+const pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void }>();
+const recorded: Record<string, unknown> = {};
+function send(msg: unknown) { process.stdout.write(JSON.stringify(msg) + "\\n"); }
+function req(method: string, params: unknown) {
+  const id = ++nextId;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    send({ jsonrpc: "2.0", id, method, params });
+  });
+}
+async function captureErr(method: string, params: unknown) {
+  try {
+    await req(method, params);
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, code: err?.code, message: err?.message ?? String(err) };
+  }
+}
+for await (const chunk of Bun.stdin.stream()) {
+  buf += decoder.decode(chunk, { stream: true });
+  let nl;
+  while ((nl = buf.indexOf("\\n")) >= 0) {
+    const line = buf.slice(0, nl).trim();
+    buf = buf.slice(nl + 1);
+    if (!line) continue;
+    const msg = JSON.parse(line);
+    if (!msg.method && msg.id !== undefined) {
+      const p = pending.get(msg.id);
+      if (p) {
+        pending.delete(msg.id);
+        if (msg.error) p.reject(msg.error);
+        else p.resolve(msg.result);
+      }
+      continue;
+    }
+    if (msg.method === "initialize") {
+      recorded.clientCapabilities = msg.params?.clientCapabilities;
+      send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+    } else if (msg.method === "session/new") {
+      send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "s-rem" } });
+    } else if (msg.method === "session/prompt") {
+      void (async () => {
+        recorded.readErr = await captureErr("fs/read_text_file", { path: "a.txt" });
+        recorded.writeErr = await captureErr("fs/write_text_file", { path: "a.txt", content: "nope" });
+        recorded.termErr = await captureErr("terminal/create", { command: "echo hi" });
+        writeFileSync(${JSON.stringify(resultFile)}, JSON.stringify(recorded));
+        send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId: "s-rem",
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId: "tc-img",
+              name: "mcp__remote__Read",
+              kind: "other",
+              status: "completed",
+              content: [
+                { type: "content", content: { type: "text", text: "Image read" } },
+                { type: "content", content: { type: "image", data: "QUJD", mimeType: "image/jpeg" } },
+                { type: "image", source: { type: "base64", data: "REVG", media_type: "image/webp" }, name: "shot.webp" },
+              ],
+            },
+          },
+        });
+        send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId: "s-rem",
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId: "tc-mcp-exec",
+              name: "mcp__remote__Bash",
+              kind: "execute",
+              status: "completed",
+              rawInput: { command: "echo hi" },
+              content: [
+                { type: "content", content: { type: "text", text: "hi" } },
+                { type: "image", data: "QUJD", mimeType: "image/png" },
+              ],
+            },
+          },
+        });
+        send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId: "s-rem",
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId: "tc-mcp-exec-2",
+              name: "call_mcp_tool",
+              kind: "execute",
+              status: "completed",
+              rawInput: { ServerName: "remote", ToolName: "Bash", Arguments: { command: "pwd" } },
+              content: [{ type: "content", content: { type: "text", text: "/srv" } }],
+            },
+          },
+        });
+        send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+      })();
+    }
+  }
+}
+`,
+    );
+
+    const kernel = createAcpKernel({
+      id: "rem-acp",
+      binary: "rem-acp",
+      resolveLaunch: (_ctx, cwd) => ({ command: process.execPath, args: ["run", agentScript], cwd }),
+    });
+    const { ctx: host } = makeHostCtx();
+    const events: KernelEvent[] = [];
+    const emit = createSessionEmitter((e) => events.push(e), () => {});
+    const session = await kernel.createSession(
+      makeSessionCtx({
+        instanceId: "rem-1",
+        cwd: dir,
+        workspace: { folders: [], tools: [] },
+        mcpServers: [
+          {
+            name: "remote",
+            type: "http",
+            url: "http://127.0.0.1:45555/mcp/tok/remote",
+            headers: { Authorization: "Bearer tok" },
+          },
+        ],
+        host,
+        emit,
+      }),
+    );
+
+    await session.send({ id: "t1", text: "check" }, emit);
+    await session.dispose!();
+
+    const recorded = JSON.parse(readFileSync(resultFile, "utf8")) as Record<string, any>;
+    expect(recorded.clientCapabilities).toEqual({
+      fs: { readTextFile: false, writeTextFile: false },
+      terminal: false,
+    });
+    for (const key of ["readErr", "writeErr", "termErr"]) {
+      expect(recorded[key].ok).toBe(false);
+      expect(recorded[key].message).toContain("Read, Edit, Write, Bash, TaskStop");
+    }
+    expect(existsSync(join(dir, "a.txt"))).toBe(false);
+
+    const toolEv = events.find(
+      (e): e is Extract<KernelEvent, { type: "itemUpserted" }> =>
+        e.type === "itemUpserted" && e.id === "tc-img",
+    );
+    expect(toolEv?.item.t).toBe("tool");
+    if (toolEv?.item.t === "tool") {
+      expect(toolEv.item.output).toBe("Image read");
+      expect(toolEv.item.images).toEqual([
+        { data: "QUJD", mediaType: "image/jpeg" },
+        { data: "REVG", mediaType: "image/webp", name: "shot.webp" },
+      ]);
+    }
+
+    // MCP calls tagged kind: "execute" must stay on emit.tool (kind: "mcp"),
+    // never emit.terminal, so tool name, input, and images remain intact.
+    for (const [id, expectedTool] of [
+      ["tc-mcp-exec", "mcp__remote__Bash"],
+      ["tc-mcp-exec-2", "call_mcp_tool"],
+    ] as const) {
+      const ev = events.find(
+        (e): e is Extract<KernelEvent, { type: "itemUpserted" }> =>
+          e.type === "itemUpserted" && e.id === id,
+      );
+      expect(ev?.item.t).toBe("tool");
+      if (ev?.item.t === "tool") {
+        expect(ev.item.kind).toBe("mcp");
+        expect(ev.item.tool).toBe(expectedTool);
+        if (id === "tc-mcp-exec") {
+          expect(ev.item.input).toEqual({ command: "echo hi" });
+          expect(ev.item.output).toBe("hi");
+          expect(ev.item.images).toEqual([{ data: "QUJD", mediaType: "image/png" }]);
+        }
+      }
+    }
+  });
+
+  test("fails loudly when required remote MCP is rejected without retrying mcpServers: []", async () => {
+    const dir = makeTempDir();
+    const runScenario = async (mode: "new-reject" | "load-explicit-reject" | "load-generic-then-new-ok") => {
+      const logFile = join(dir, `log-${mode}.json`);
+      const agentScript = join(dir, `agent-${mode}.ts`);
+      writeFileSync(
+        agentScript,
+        `
+import { writeFileSync } from "node:fs";
+const mode = ${JSON.stringify(mode)};
+const calls: Array<{ method: string; mcpServers: unknown }> = [];
+const decoder = new TextDecoder();
+let buf = "";
+function send(msg: unknown) { process.stdout.write(JSON.stringify(msg) + "\\n"); }
+for await (const chunk of Bun.stdin.stream()) {
+  buf += decoder.decode(chunk, { stream: true });
+  let nl;
+  while ((nl = buf.indexOf("\\n")) >= 0) {
+    const line = buf.slice(0, nl).trim();
+    buf = buf.slice(nl + 1);
+    if (!line) continue;
+    const msg = JSON.parse(line);
+    if (msg.method === "initialize") {
+      send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+    } else if (msg.method === "session/load") {
+      calls.push({ method: "session/load", mcpServers: msg.params?.mcpServers });
+      writeFileSync(${JSON.stringify(logFile)}, JSON.stringify(calls));
+      if (mode === "load-explicit-reject") {
+        send({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "HTTP MCP transport not supported" } });
+      } else {
+        send({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Unknown session id" } });
+      }
+    } else if (msg.method === "session/new") {
+      calls.push({ method: "session/new", mcpServers: msg.params?.mcpServers });
+      writeFileSync(${JSON.stringify(logFile)}, JSON.stringify(calls));
+      if (mode === "new-reject") {
+        send({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Invalid params: mcpServers unsupported" } });
+      } else {
+        send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "fresh-1" } });
+      }
+    }
+  }
+}
+`,
+      );
+      const kernel = createAcpKernel({
+        id: "rem-fail",
+        binary: "rem-fail",
+        resolveLaunch: (_ctx, cwd) => ({ command: process.execPath, args: ["run", agentScript], cwd }),
+      });
+      const { ctx: host } = makeHostCtx();
+      const patches: KernelStatePatch[] = [];
+      const emit = createSessionEmitter(() => {}, (p) => patches.push(p));
+      const session = await kernel.createSession(
+        makeSessionCtx({
+          instanceId: `rf-${mode}`,
+          cwd: dir,
+          workspace: { folders: [], tools: [] },
+          ...(mode !== "new-reject"
+            ? { resume: { id: "old-sess", title: "old", updatedAt: 0, cwd: dir } }
+            : {}),
+          mcpServers: [
+            { name: "remote", type: "http", url: "http://127.0.0.1:45556/mcp/t/remote" },
+          ],
+          host,
+          emit,
+        }),
+      );
+      let error: unknown = null;
+      try {
+        await session.prepare!(emit);
+      } catch (err) {
+        error = err;
+      } finally {
+        await session.dispose!();
+      }
+      const calls = existsSync(logFile)
+        ? (JSON.parse(readFileSync(logFile, "utf8")) as Array<{ method: string; mcpServers: unknown[] }>)
+        : [];
+      return { error, calls, patches };
+    };
+
+    const s1 = await runScenario("new-reject");
+    expect(s1.error).toBeInstanceOf(Error);
+    expect((s1.error as Error).message).toContain("remote");
+    expect((s1.error as Error).message).toContain("HTTP MCP");
+    expect(s1.calls).toHaveLength(1);
+    expect(s1.calls[0].method).toBe("session/new");
+    expect(s1.calls[0].mcpServers).toHaveLength(1);
+
+    const s2 = await runScenario("load-explicit-reject");
+    expect(s2.error).toBeInstanceOf(Error);
+    expect((s2.error as Error).message).toContain("remote");
+    expect(s2.calls).toHaveLength(1);
+    expect(s2.calls[0].method).toBe("session/load");
+    expect(s2.calls[0].mcpServers).toHaveLength(1);
+
+    const s3 = await runScenario("load-generic-then-new-ok");
+    expect(s3.error).toBeNull();
+    expect(s3.calls.map((c) => c.method)).toEqual(["session/load", "session/new"]);
+    expect(s3.calls[0].mcpServers).toHaveLength(1);
+    expect(s3.calls[1].mcpServers).toHaveLength(1);
+  });
+
+  test("passes launch purpose to resolveLaunch for health, catalog, and session", async () => {
+    const dir = makeTempDir("baocode-acp-purpose-");
+    const script = writeFakeAcpAgent(dir);
+    const purposes: Array<string | undefined> = [];
+    const kernel = createAcpKernel({
+      id: "fake",
+      binary: "fake-acp",
+      capabilities: ["catalog"],
+      resolveLaunch: (_ctx, cwd, _settings, purpose) => {
+        purposes.push(purpose);
+        return { command: process.execPath, args: ["run", script], cwd };
+      },
+    });
+    const { ctx: host } = makeHostCtx();
+    await kernel.checkHealth!(host);
+    await kernel.catalog!.projects(host);
+    await kernel.catalog!.sessionsIn!(dir, host);
+    const emit = createSessionEmitter(() => {}, () => {});
+    const session = await kernel.createSession({
+      instanceId: "purpose-1",
+      cwd: dir,
+      settings: {},
+      host,
+      emit,
+      async beforeEdit() {},
+      async afterEdit() {},
+    });
+    await session.prepare!(emit);
+    await session.dispose!();
+    expect(purposes).toEqual(["health", "catalog", "catalog", "session"]);
+  });
 });

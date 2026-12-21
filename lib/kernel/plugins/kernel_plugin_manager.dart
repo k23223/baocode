@@ -85,6 +85,12 @@ abstract class KernelPluginManager extends ChangeNotifier {
   List<CatalogEntry> get catalog;
   Map<String, PluginCliProbe> get cliProbes;
   bool get initialized;
+
+  /// Completes once any in-flight startup [initialize] (including bundled
+  /// plugin synchronization) has finished. Resolves immediately if [initialize]
+  /// has not been started or has already completed.
+  Future<void> get ready => Future.value();
+
   BunRuntime get bun;
 
   /// Finds an installed plugin matching [id] directly or via any of its
@@ -122,6 +128,22 @@ abstract class KernelPluginManager extends ChangeNotifier {
     String? host,
   }) => const {};
 
+  /// Cached context-size options reported by [pluginId] (optionally scoped to
+  /// remote [host]), keyed by model id or `'*'` for the default list shared
+  /// across models.
+  Map<String, List<KernelOption>> cachedContextsOf(
+    String pluginId, {
+    String? host,
+  }) => const {};
+
+  /// Cached fast-mode options reported by [pluginId] (optionally scoped to
+  /// remote [host]), keyed by model id or `'*'` for the default list shared
+  /// across models (explicit empty lists opt individual models out of `'*'`).
+  Map<String, List<KernelOption>> cachedFastOf(
+    String pluginId, {
+    String? host,
+  }) => const {};
+
   /// Whether [refreshPluginModels] is currently running for [pluginId] on
   /// [host] (or locally when omitted).
   bool isLoadingModels(String pluginId, {String? host}) => false;
@@ -139,12 +161,14 @@ abstract class KernelPluginManager extends ChangeNotifier {
   /// host are deduplicated.
   Future<void> refreshPluginModels(String pluginId, {String? cwd}) async {}
 
-  /// Updates the cached models and optional effort map for [pluginId] from a
-  /// live plugin session (optionally scoped to remote [host]).
+  /// Updates the cached models and optional effort/context/fast maps for
+  /// [pluginId] from a live plugin session (optionally scoped to remote [host]).
   void recordPluginModels(
     String pluginId,
     List<KernelOption> models, {
     Map<String, List<KernelOption>> efforts = const {},
+    Map<String, List<KernelOption>> contexts = const {},
+    Map<String, List<KernelOption>> fast = const {},
     String? host,
   }) {}
 
@@ -188,6 +212,54 @@ abstract class KernelPluginManager extends ChangeNotifier {
   Future<PluginQuotaSnapshot?> refreshPluginQuota(
     String id, {
     bool force = false,
+    String? host,
+  }) async => null;
+
+  /// Last known multi-account snapshot for [id] (optionally scoped to [host]).
+  PluginAccountsSnapshot? accountsOf(String id, {String? host}) => null;
+
+  /// Whether [refreshPluginAccounts] is currently running for [id]/[host].
+  bool isLoadingAccounts(String id, {String? host}) => false;
+
+  /// Last user-facing error from [refreshPluginAccounts] for [id]/[host].
+  String? accountsError(String id, {String? host}) => null;
+
+  /// Refreshes the multi-account snapshot for [id] (locally or on [host]).
+  Future<PluginAccountsSnapshot?> refreshPluginAccounts(
+    String id, {
+    bool refresh = false,
+    String? host,
+  }) async => null;
+
+  /// Executes a multi-account protocol action (`add`, `activate`, `remove`,
+  /// `setEnabled`, `rename`, `reorder`, `refreshQuota`, `setBalance`) on [id].
+  Future<PluginAccountActionResult> runPluginAccountAction(
+    String id, {
+    required String action,
+    String? accountId,
+    bool? enabled,
+    String? label,
+    List<String>? order,
+    String? strategy,
+    Map<String, Object?> params = const {},
+    String? host,
+    Future<void>? cancel,
+  }) async => const PluginAccountActionResult(
+    ok: false,
+    message: LocalizedText.plain(
+      'Plugin multi-account actions are not available.',
+    ),
+  );
+
+  /// Queries or previews which account [id] selects under its active (or
+  /// overridden) load-balancing strategy.
+  Future<PluginAccountSelectResult?> selectPluginAccount(
+    String id, {
+    String? sessionId,
+    String? model,
+    String? strategy,
+    List<String>? exclude,
+    bool peek = false,
     String? host,
   }) async => null;
 
@@ -375,6 +447,7 @@ KernelPluginManager createKernelPluginManager({
   String? dataDir,
   String? hostDirOverride,
   String Function()? readLocale,
+  bool autoCheckRegistry = false,
 }) => platform.createKernelPluginManager(
   settings: settings,
   secrets: secrets,
@@ -384,6 +457,7 @@ KernelPluginManager createKernelPluginManager({
   dataDir: dataDir,
   hostDirOverride: hostDirOverride,
   readLocale: readLocale,
+  autoCheckRegistry: autoCheckRegistry,
 );
 
 class _CurrentNotifier extends ChangeNotifier {

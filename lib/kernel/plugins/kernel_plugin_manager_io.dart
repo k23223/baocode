@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:bao_remote/local.dart' show AppPaths, ClaudeEnvironment;
 import 'package:bao_remote/protocol.dart' show RemoteException, RpcCancelled;
@@ -14,6 +15,9 @@ import '../../platform/data_dir.dart'
     show DataDirectory, expandDataDirectory, writeFileAtomically;
 import '../../remote/remote_location.dart' show RemoteLocation;
 import '../../settings/user_settings.dart';
+import '../../update/update_settings.dart' show UpdateMode;
+import '../../update/update_signature.dart' show updatePublicKey;
+import '../../update/version.dart' show AppVersion, currentAppVersion;
 import '../../workspace/editor_launcher.dart' show openExternal;
 import '../agent_kernel.dart';
 import '../kernel_event.dart';
@@ -24,6 +28,7 @@ import 'plugin_icon.dart';
 import 'plugin_installer.dart';
 import 'plugin_kernel.dart';
 import 'plugin_process.dart';
+import 'plugin_registry.dart';
 import 'plugin_runtime_assets.dart';
 
 KernelPluginManager createKernelPluginManager({
@@ -35,6 +40,7 @@ KernelPluginManager createKernelPluginManager({
   String? dataDir,
   String? hostDirOverride,
   String Function()? readLocale,
+  bool autoCheckRegistry = false,
 }) => IoKernelPluginManager(
   settings: settings,
   secrets: secrets,
@@ -44,6 +50,7 @@ KernelPluginManager createKernelPluginManager({
   dataDir: dataDir,
   hostDirOverride: hostDirOverride,
   readLocale: readLocale,
+  autoCheckRegistry: autoCheckRegistry,
 );
 
 /// Desktop [KernelPluginManager] storing metadata in
@@ -66,13 +73,38 @@ class IoKernelPluginManager extends KernelPluginManager {
     Future<bool> Function(Uri url)? onOpenUrl,
     this._channelFactoryFor,
     this.modelRefreshTimeout = const Duration(seconds: 5),
+    AppVersion? appVersion,
+    this._hostApi = pluginHostApi,
+    this._baselineGeneration = pluginBaselineGeneration,
+    Uri? pluginRegistryUrl,
+    this._registryPublicKey = updatePublicKey,
+    this._autoCheckRegistry = false,
+    this._registryCheckInterval = const Duration(hours: 6),
+    Future<void> Function(String stagedDir, KernelPluginManifest manifest)?
+    verifyStaged,
   }) : _secrets = secrets ?? SecretStore.instance,
        bun = bun ?? BunRuntime.instance,
        _kernelsDirOverride = kernelsDir,
        _logsDirOverride = logsDir,
        _dataDirOverride = dataDir,
        _environment = environment ?? ClaudeEnvironment.of,
-       _onOpenUrl = onOpenUrl ?? ((uri) => openExternal(uri.toString())) {
+       _onOpenUrl = onOpenUrl ?? ((uri) => openExternal(uri.toString())),
+       _appVersion = appVersion ?? currentAppVersion,
+       _verifyStagedOverride = verifyStaged {
+    final envRegistry = Platform.environment[pluginRegistryUrlVariable]?.trim();
+    final parsedEnvRegistry = envRegistry != null && envRegistry.isNotEmpty
+        ? Uri.tryParse(envRegistry)
+        : null;
+    if (pluginRegistryUrl != null) {
+      _pluginRegistryUrl = pluginRegistryUrl;
+      _hasExplicitRegistryUrl = true;
+    } else if (parsedEnvRegistry != null) {
+      _pluginRegistryUrl = parsedEnvRegistry;
+      _hasExplicitRegistryUrl = true;
+    } else {
+      _pluginRegistryUrl = defaultPluginRegistryIndexUrl(hostApi: _hostApi);
+      _hasExplicitRegistryUrl = false;
+    }
     _assets =
         runtimeAssets ??
         createPluginRuntimeAssets(
@@ -86,6 +118,8 @@ class IoKernelPluginManager extends KernelPluginManager {
           bunRuntime: this.bun,
           runtimeAssets: _assets,
           environment: _environment,
+          appVersion: _appVersion,
+          hostApi: _hostApi,
         );
   }
 
@@ -101,11 +135,22 @@ class IoKernelPluginManager extends KernelPluginManager {
   final Future<bool> Function(Uri url) _onOpenUrl;
   final PluginChannelFactory? Function(String pluginId)? _channelFactoryFor;
   final Duration modelRefreshTimeout;
+  final AppVersion _appVersion;
+  final int _hostApi;
+  final int _baselineGeneration;
+  final String _registryPublicKey;
+  final bool _autoCheckRegistry;
+  final Duration _registryCheckInterval;
+  final Future<void> Function(String stagedDir, KernelPluginManifest manifest)?
+  _verifyStagedOverride;
+  late final Uri _pluginRegistryUrl;
+  late final bool _hasExplicitRegistryUrl;
 
   late final PluginRuntimeAssets _assets;
   late final PluginInstaller _installer;
 
   final List<InstalledPluginRecord> _installed = [];
+  List<InstalledPluginRecord>? _enabledPluginsCache;
   List<CatalogEntry> _catalog = const [];
   String? _catalogIconDir;
   Map<String, PluginCliProbe> _cliProbes = const {};
@@ -115,6 +160,8 @@ class IoKernelPluginManager extends KernelPluginManager {
   final Map<String, Map<String, Object?>> _memoryConfig = {};
   final Map<String, List<KernelOption>> _cachedModels = {};
   final Map<String, Map<String, List<KernelOption>>> _cachedEfforts = {};
+  final Map<String, Map<String, List<KernelOption>>> _cachedContexts = {};
+  final Map<String, Map<String, List<KernelOption>>> _cachedFast = {};
   final Set<String> _loadedModels = {};
   final Set<String> _loadingModels = {};
   final Map<String, String> _modelLoadErrors = {};
@@ -123,6 +170,10 @@ class IoKernelPluginManager extends KernelPluginManager {
   final Set<String> _loadingQuotas = {};
   final Map<String, String> _quotaErrors = {};
   final Map<String, Future<PluginQuotaSnapshot?>> _quotaRefreshes = {};
+  final Map<String, PluginAccountsSnapshot> _accounts = {};
+  final Set<String> _loadingAccounts = {};
+  final Map<String, String> _accountsErrors = {};
+  final Map<String, Future<PluginAccountsSnapshot?>> _accountsRefreshes = {};
   final Map<String, PluginStatusPanel> _statuses = {};
   final Set<String> _loadingStatuses = {};
   final Map<String, String> _statusErrors = {};
@@ -134,6 +185,9 @@ class IoKernelPluginManager extends KernelPluginManager {
   bool _initialized = false;
   bool _disposed = false;
   Future<void>? _initializing;
+  int _lastRegistryGeneration = 0;
+  Future<List<InstalledPluginRecord>>? _registryCheckInFlight;
+  Timer? _registryCheckTimer;
 
   /// Root directory for installed plugins, caches, and runtime host assets.
   String get kernelsDirPath =>
@@ -160,12 +214,14 @@ class IoKernelPluginManager extends KernelPluginManager {
   List<InstalledPluginRecord> get installed => List.unmodifiable(_installed);
 
   @override
-  List<InstalledPluginRecord> get enabledPlugins => [
-    for (final record in _installed)
-      if (record.enabled &&
-          record.manifest.supportsPlatform(Platform.operatingSystem))
-        record,
-  ];
+  List<InstalledPluginRecord> get enabledPlugins =>
+      _enabledPluginsCache ??= List.unmodifiable([
+        for (final record in _installed)
+          if (record.enabled &&
+              record.manifest.supportsPlatform(Platform.operatingSystem) &&
+              record.manifest.isCompatibleWithApp(_appVersion))
+            record,
+      ]);
 
   @override
   List<CatalogEntry> get catalog => _catalog;
@@ -180,6 +236,13 @@ class IoKernelPluginManager extends KernelPluginManager {
   bool get initialized => _initialized;
 
   @override
+  Future<void> get ready {
+    final init = _initializing;
+    if (init == null || _initialized) return Future.value();
+    return init.catchError((Object _) {});
+  }
+
+  @override
   List<KernelOption> cachedModelsOf(String pluginId, {String? host}) =>
       _cachedModels[_scopeKey(_canonicalId(pluginId), host)] ?? const [];
 
@@ -188,6 +251,18 @@ class IoKernelPluginManager extends KernelPluginManager {
     String pluginId, {
     String? host,
   }) => _cachedEfforts[_scopeKey(_canonicalId(pluginId), host)] ?? const {};
+
+  @override
+  Map<String, List<KernelOption>> cachedContextsOf(
+    String pluginId, {
+    String? host,
+  }) => _cachedContexts[_scopeKey(_canonicalId(pluginId), host)] ?? const {};
+
+  @override
+  Map<String, List<KernelOption>> cachedFastOf(
+    String pluginId, {
+    String? host,
+  }) => _cachedFast[_scopeKey(_canonicalId(pluginId), host)] ?? const {};
 
   @override
   bool isLoadingModels(String pluginId, {String? host}) =>
@@ -215,6 +290,18 @@ class IoKernelPluginManager extends KernelPluginManager {
 
   @override
   Listenable get quotaChanges => _quotaChanges;
+
+  @override
+  PluginAccountsSnapshot? accountsOf(String id, {String? host}) =>
+      _accounts[_scopeKey(_canonicalId(id), host)];
+
+  @override
+  bool isLoadingAccounts(String id, {String? host}) =>
+      _loadingAccounts.contains(_scopeKey(_canonicalId(id), host));
+
+  @override
+  String? accountsError(String id, {String? host}) =>
+      _accountsErrors[_scopeKey(_canonicalId(id), host)];
 
   @override
   PluginStatusPanel? statusOf(String id, {String? host}) =>
@@ -271,6 +358,8 @@ class IoKernelPluginManager extends KernelPluginManager {
   @override
   void dispose() {
     _disposed = true;
+    _registryCheckTimer?.cancel();
+    _registryCheckTimer = null;
     _quotaChanges.dispose();
     super.dispose();
   }
@@ -297,9 +386,312 @@ class IoKernelPluginManager extends KernelPluginManager {
     await _loadModelsCache();
     await _loadQuotaCache();
     _catalog = await _assets.loadCatalog();
+    final prevCatalogIconDir = _catalogIconDir;
     _catalogIconDir = await _assets.ensureCatalogIcons();
+    if (prevCatalogIconDir != null) {
+      invalidatePluginIconCache(prevCatalogIconDir);
+    }
+    if (_catalogIconDir case final dir? when dir != prevCatalogIconDir) {
+      invalidatePluginIconCache(dir);
+    }
+    await _syncBundledPluginsOnStartup();
     _initialized = true;
     _notify();
+    if (_autoCheckRegistry && !_disposed) {
+      unawaited(checkRegistryUpdates());
+      _registryCheckTimer?.cancel();
+      _registryCheckTimer = Timer.periodic(
+        _registryCheckInterval,
+        (_) => unawaited(checkRegistryUpdates()),
+      );
+    }
+  }
+
+  /// Silently aligns installed official bundled plugins with the running app's
+  /// `hostApi` and extracted `bundled.tar.gz`, stopping any already-running
+  /// process for a synced plugin before replacing its package directory.
+  ///
+  /// Also migrates legacy unpinned `github:baocode-dev/baocode/kernels/plugins/<id>`
+  /// records (created by older builds' `update()`) back to `bundled:<id>`.
+  Future<void> _syncBundledPluginsOnStartup() async {
+    if (_installed.isEmpty || _catalog.isEmpty) return;
+    final runtime = await _assets.ensureExtracted();
+    if (runtime == null || runtime.version == 'dev-source') return;
+
+    var changed = false;
+    final snapshot = List.of(_installed);
+    for (final record in snapshot) {
+      if (record.isLinked) continue;
+      final catalogEntry = _findCatalog(record.id);
+      if (catalogEntry == null || !catalogEntry.bundled) continue;
+      final isLegacyGitHub = isLegacyOfficialGitHubSource(
+        record.source,
+        record.id,
+      );
+      if (!isLegacyGitHub && record.source != 'bundled:${record.id}') continue;
+
+      final parsed = BundledPluginRef.tryParse(record.resolvedRef);
+      final needsSync =
+          isLegacyGitHub ||
+          parsed == null ||
+          parsed.hostApi != _hostApi ||
+          parsed.runtimeVersion != runtime.version;
+      if (!needsSync) continue;
+
+      try {
+        final result = await _installer.install(
+          BundledPluginSource(record.id),
+          enabled: record.enabled,
+          beforeReplace: (id) =>
+              _stopAndDropProcess(id, reason: 'Plugin "$id" was updated.'),
+        );
+        final current = _find(record.id);
+        if (current == null || current.isLinked) continue;
+        _upsertRecord(result.record.copyWith(enabled: current.enabled));
+        _clearModelState(record.id);
+        changed = true;
+      } on Object catch (error) {
+        debugPrint(
+          'Could not sync bundled plugin "${record.id}" on startup: $error',
+        );
+      }
+    }
+    if (changed) {
+      await _saveInstalled();
+    }
+  }
+
+  bool _allowRegistryForRuntime(KernelHostRuntimePaths runtime) =>
+      _hasExplicitRegistryUrl ||
+      (runtime.version != 'dev' && runtime.version != 'dev-source');
+
+  bool _autoUpdatesAllowedBySettings() =>
+      _settings == null ||
+      UpdateMode.parse(_settings[UpdateMode.settingKey]) != UpdateMode.none;
+
+  int _minAcceptedRegistryGeneration() {
+    var minGen = _lastRegistryGeneration;
+    for (final record in _installed) {
+      final parsed = BundledPluginRef.tryParse(record.resolvedRef);
+      if (parsed != null &&
+          parsed.hostApi == _hostApi &&
+          parsed.generation > minGen) {
+        minGen = parsed.generation;
+      }
+    }
+    return minGen;
+  }
+
+  ({int generation, String? rev, BundledPluginRef? parsed})
+  _currentBundledState(InstalledPluginRecord record, String? runtimeVersion) {
+    final parsed = BundledPluginRef.tryParse(record.resolvedRef);
+    final sameRuntime =
+        parsed != null &&
+        parsed.hostApi == _hostApi &&
+        (runtimeVersion == null || parsed.runtimeVersion == runtimeVersion);
+    return (
+      generation: sameRuntime
+          ? math.max(_baselineGeneration, parsed.generation)
+          : _baselineGeneration,
+      rev: sameRuntime ? parsed.rev : null,
+      parsed: parsed,
+    );
+  }
+
+  bool _hasActiveSessions(String id) {
+    final local = _processes[id];
+    if (local != null && local.activeInstances > 0) return true;
+    for (final entry in _remoteProcesses.entries) {
+      if (entry.key.$2 == id && entry.value.activeInstances > 0) return true;
+    }
+    return false;
+  }
+
+  /// Checks the signed `api-<hostApi>/index.json` registry and silently applies
+  /// newer compatible hotfixes for idle official bundled plugins.
+  ///
+  /// Never throws; plugins with active sessions are skipped until idle, and any
+  /// signature, hash, or startup-handshake failure leaves the existing install
+  /// untouched.
+  Future<List<InstalledPluginRecord>> checkRegistryUpdates({
+    bool respectSettings = true,
+  }) => _registryCheckInFlight ??= _checkRegistryUpdates(
+    respectSettings: respectSettings,
+  ).whenComplete(() => _registryCheckInFlight = null);
+
+  Future<List<InstalledPluginRecord>> _checkRegistryUpdates({
+    required bool respectSettings,
+  }) async {
+    if (_disposed) return const [];
+    if (respectSettings && !_autoUpdatesAllowedBySettings()) return const [];
+    if (!_hasExplicitRegistryUrl && _baselineGeneration <= 0) return const [];
+
+    final runtime = await _assets.ensureExtracted();
+    if (runtime == null || !_allowRegistryForRuntime(runtime)) return const [];
+
+    final targets = [
+      for (final record in _installed)
+        if (!record.isLinked && record.source == 'bundled:${record.id}') record,
+    ];
+    if (targets.isEmpty) return const [];
+
+    final PluginRegistryIndex? index;
+    try {
+      index = await _installer.fetchRegistryIndex(
+        _pluginRegistryUrl,
+        publicKey: _registryPublicKey,
+        expectedHostApi: _hostApi,
+      );
+    } on Object catch (error) {
+      debugPrint('Plugin registry check failed: $error');
+      return const [];
+    }
+    if (index == null || _disposed) return const [];
+
+    var shouldSave = false;
+    if (index.generation < _minAcceptedRegistryGeneration()) {
+      return const [];
+    }
+    if (index.generation > _lastRegistryGeneration) {
+      _lastRegistryGeneration = index.generation;
+      shouldSave = true;
+    }
+
+    final updated = <InstalledPluginRecord>[];
+    for (final snapshot in targets) {
+      if (_disposed) break;
+      final current = _find(snapshot.id);
+      if (current == null ||
+          current.isLinked ||
+          current.source != 'bundled:${current.id}') {
+        continue;
+      }
+      final entry = index.plugins[current.id];
+      if (entry == null ||
+          entry.hostApi != _hostApi ||
+          !entry.isCompatibleWithApp(_appVersion)) {
+        continue;
+      }
+      final state = _currentBundledState(current, runtime.version);
+      if (entry.generation <= state.generation) continue;
+      if (state.rev != null && entry.rev == state.rev) continue;
+      if (_hasActiveSessions(current.id)) continue;
+
+      try {
+        final result = await _installer.installFromRegistryEntry(
+          entry,
+          runtimeVersion: runtime.version,
+          publicKey: _registryPublicKey,
+          verifyStaged: (dir, manifest) =>
+              _verifyStagedForId(current.id, dir, manifest),
+          beforeReplace: (newId) async {
+            if (_hasActiveSessions(current.id)) {
+              throw PluginInstallException(
+                'Skipping background update for busy plugin "${current.id}".',
+              );
+            }
+            if (newId != current.id) {
+              throw PluginInstallException(
+                'Refusing to update "${current.id}": manifest changed id to '
+                '"$newId".',
+              );
+            }
+            await _stopAndDropProcess(
+              current.id,
+              reason: 'Plugin "${current.id}" was updated.',
+            );
+          },
+          enabled: current.enabled,
+        );
+        final latest = _find(current.id);
+        if (latest == null ||
+            latest.isLinked ||
+            latest.source != 'bundled:${current.id}') {
+          continue;
+        }
+        final saved = result.record.copyWith(enabled: latest.enabled);
+        _upsertRecord(saved);
+        _clearModelState(current.id);
+        updated.add(saved);
+        shouldSave = true;
+      } on Object catch (error) {
+        debugPrint(
+          'Background plugin update skipped for "${current.id}": $error',
+        );
+      }
+    }
+    if (shouldSave && !_disposed) {
+      await _saveInstalled();
+      if (updated.isNotEmpty) _notify();
+    }
+    return updated;
+  }
+
+  Future<void> _verifyStagedForId(
+    String expectedId,
+    String stagedDir,
+    KernelPluginManifest manifest,
+  ) async {
+    if (manifest.id != expectedId) {
+      throw PluginInstallException(
+        'Refusing to update "$expectedId": package manifest changed id to '
+        '"${manifest.id}".',
+      );
+    }
+    await _verifyStagedPlugin(stagedDir, manifest);
+  }
+
+  /// Runs an isolated `initialize` handshake against [stagedDir] before an
+  /// existing installation is stopped or replaced. Skipped when the local host
+  /// runtime is not yet installed or under unit tests with fake channels.
+  Future<void> _verifyStagedPlugin(
+    String stagedDir,
+    KernelPluginManifest manifest,
+  ) async {
+    if (_verifyStagedOverride case final override?) {
+      await override(stagedDir, manifest);
+      return;
+    }
+    if (_channelFactoryFor != null) return;
+    final bunInstall = bun.current ?? await bun.detect();
+    if (bunInstall == null) return;
+    final runtime = await _assets.ensureExtracted();
+    if (runtime == null) return;
+
+    final smokeRoot = Directory(
+      p.join(
+        p.dirname(stagedDir),
+        '.smoke-$pid-${DateTime.now().microsecondsSinceEpoch}',
+      ),
+    );
+    await smokeRoot.create(recursive: true);
+    final smokeData = Directory(p.join(smokeRoot.path, 'data'))..createSync();
+    final smokeLogs = Directory(p.join(smokeRoot.path, 'logs'))..createSync();
+    final probe = PluginProcess(
+      pluginId: manifest.id,
+      pluginDir: stagedDir,
+      entryPath: manifest.entry,
+      resolveBun: () async => bunInstall.executable,
+      resolveRuntime: () async => runtime,
+      dataDir: smokeRoot.path,
+      pluginDataDir: smokeData.path,
+      logsDir: smokeLogs.path,
+      initializeTimeout: const Duration(seconds: 10),
+      readConfig: () => configOf(manifest.id),
+      readSecrets: () async => const {},
+      readLocale: _readLocale,
+      readEnvironment: _environment,
+    );
+    try {
+      await probe.ensureStarted();
+    } finally {
+      await probe.stop().catchError((Object _) {});
+      if (await smokeRoot.exists()) {
+        await smokeRoot
+            .delete(recursive: true)
+            .catchError((Object _) => smokeRoot);
+      }
+    }
   }
 
   @override
@@ -378,8 +770,14 @@ class IoKernelPluginManager extends KernelPluginManager {
 
   @override
   Future<void> refreshPluginModels(String pluginId, {String? cwd}) {
-    final canonicalId = _canonicalId(pluginId);
     final (host, _) = _resolveScope(cwd);
+    if (host == null && !_initialized && _initializing != null) {
+      return ready.then<void>((_) {
+        if (_disposed) return Future<void>.value();
+        return refreshPluginModels(pluginId, cwd: cwd);
+      });
+    }
+    final canonicalId = _canonicalId(pluginId);
     final key = _scopeKey(canonicalId, host);
     final existing = _modelRefreshes[key];
     if (existing != null) return existing;
@@ -398,7 +796,6 @@ class IoKernelPluginManager extends KernelPluginManager {
     if (record == null || _disposed) return;
     final (host, scopedCwd) = _resolveScope(cwd);
     final isRemote = host != null && host.isNotEmpty;
-    if (isRemote && !record.manifest.supportsRemote) return;
     final canonicalId = record.id;
     final key = _scopeKey(canonicalId, host);
 
@@ -416,14 +813,16 @@ class IoKernelPluginManager extends KernelPluginManager {
         if (_disposed) return;
       }
 
-      final process = _processForScope(record, host);
+      final current = _find(canonicalId);
+      if (current == null) return;
+      final process = _processForScope(current, host);
       if (process == null) return;
       await process.ensureStarted();
       if (_disposed) return;
 
       final shouldTryRpc =
           process.negotiatedProtocolVersion >= 2 ||
-          record.manifest.capabilities.contains(KernelCapability.auth);
+          current.manifest.capabilities.contains(KernelCapability.auth);
       if (shouldTryRpc) {
         try {
           final rpcResult = await process.getModels(
@@ -433,11 +832,18 @@ class IoKernelPluginManager extends KernelPluginManager {
           if (_disposed) return;
           if (rpcResult != null) {
             final efforts = rpcResult.allEffortsByModel;
-            if (rpcResult.models.isNotEmpty || efforts.isNotEmpty) {
+            final contexts = rpcResult.allContextsByModel;
+            final fast = rpcResult.allFastByModel;
+            if (rpcResult.models.isNotEmpty ||
+                efforts.isNotEmpty ||
+                contexts.isNotEmpty ||
+                fast.isNotEmpty) {
               recordPluginModels(
                 canonicalId,
                 rpcResult.models,
                 efforts: efforts,
+                contexts: contexts,
+                fast: fast,
                 host: host,
               );
             } else {
@@ -445,7 +851,7 @@ class IoKernelPluginManager extends KernelPluginManager {
             }
             return;
           }
-          if (record.manifest.protocolMode ==
+          if (current.manifest.protocolMode ==
               KernelPluginManifest.claudeStreamProtocolMode) {
             _loadedModels.add(key);
             return;
@@ -457,7 +863,7 @@ class IoKernelPluginManager extends KernelPluginManager {
         }
       }
 
-      if (record.manifest.protocolMode ==
+      if (current.manifest.protocolMode ==
           KernelPluginManifest.claudeStreamProtocolMode) {
         _loadedModels.add(key);
         return;
@@ -512,9 +918,21 @@ class IoKernelPluginManager extends KernelPluginManager {
       if (_disposed) return;
       final models = kernel.model.options;
       final efforts = kernel.effortOptionsByModel;
+      final contexts = kernel.contextOptionsByModel;
+      final fast = kernel.fastOptionsByModel;
       final failed = kernel.health.status == KernelHealthStatus.failed;
-      if (models.isNotEmpty || efforts.isNotEmpty) {
-        recordPluginModels(canonicalId, models, efforts: efforts, host: host);
+      if (models.isNotEmpty ||
+          efforts.isNotEmpty ||
+          contexts.isNotEmpty ||
+          fast.isNotEmpty) {
+        recordPluginModels(
+          canonicalId,
+          models,
+          efforts: efforts,
+          contexts: contexts,
+          fast: fast,
+          host: host,
+        );
       } else if (failed) {
         _modelLoadErrors[key] = _sanitizeMessage(
           kernel.health.message ?? 'Could not load models.',
@@ -541,6 +959,8 @@ class IoKernelPluginManager extends KernelPluginManager {
     String pluginId,
     List<KernelOption> models, {
     Map<String, List<KernelOption>> efforts = const {},
+    Map<String, List<KernelOption>> contexts = const {},
+    Map<String, List<KernelOption>> fast = const {},
     String? host,
   }) {
     final canonicalId = _canonicalId(pluginId);
@@ -550,22 +970,46 @@ class IoKernelPluginManager extends KernelPluginManager {
       for (final MapEntry(:key, :value) in efforts.entries)
         if (value.isNotEmpty) key: List<KernelOption>.unmodifiable(value),
     });
+    final normalizedContexts = Map<String, List<KernelOption>>.unmodifiable({
+      for (final MapEntry(:key, :value) in contexts.entries)
+        if (value.isNotEmpty) key: List<KernelOption>.unmodifiable(value),
+    });
+    final normalizedFast = Map<String, List<KernelOption>>.unmodifiable({
+      for (final MapEntry(:key, :value) in fast.entries)
+        key: List<KernelOption>.unmodifiable(value),
+    });
     final prevModels = _cachedModels[key];
     final prevEfforts = _cachedEfforts[key];
+    final prevContexts = _cachedContexts[key];
+    final prevFast = _cachedFast[key];
     final modelsChanged = !listEquals(prevModels, normalizedModels);
     final effortsChanged =
         normalizedEfforts.isNotEmpty &&
         !_effortMapsEqual(prevEfforts, normalizedEfforts);
+    final contextsChanged =
+        normalizedContexts.isNotEmpty &&
+        !_effortMapsEqual(prevContexts, normalizedContexts);
+    final fastChanged =
+        normalizedFast.isNotEmpty &&
+        !_effortMapsEqual(prevFast, normalizedFast);
     final wasLoaded = _loadedModels.contains(key);
     final hadError = _modelLoadErrors.remove(key) != null;
 
     _loadedModels.add(key);
     if (modelsChanged) _cachedModels[key] = normalizedModels;
     if (effortsChanged) _cachedEfforts[key] = normalizedEfforts;
-    if ((modelsChanged || effortsChanged) && (host == null || host.isEmpty)) {
+    if (contextsChanged) _cachedContexts[key] = normalizedContexts;
+    if (fastChanged) _cachedFast[key] = normalizedFast;
+    if ((modelsChanged || effortsChanged || contextsChanged || fastChanged) &&
+        (host == null || host.isEmpty)) {
       _scheduleSaveModelsCache();
     }
-    if (modelsChanged || effortsChanged || !wasLoaded || hadError) {
+    if (modelsChanged ||
+        effortsChanged ||
+        contextsChanged ||
+        fastChanged ||
+        !wasLoaded ||
+        hadError) {
       _notify();
     }
   }
@@ -578,7 +1022,8 @@ class IoKernelPluginManager extends KernelPluginManager {
     final result = await _installer.install(
       source,
       onProgress: onProgress,
-      beforeReplace: _stopAndDropProcess,
+      beforeReplace: (id) =>
+          _stopAndDropProcess(id, reason: 'Plugin "$id" was updated.'),
     );
     _upsertRecord(result.record);
     _clearModelState(result.record.id);
@@ -596,26 +1041,102 @@ class IoKernelPluginManager extends KernelPluginManager {
     if (existing == null) {
       throw PluginInstallException('Plugin "$id" is not installed.');
     }
-    var source = PluginSource.parse(existing.source);
-    if (source is LocalPluginSource) {
-      source = source.copyWith(link: existing.isLinked);
-    } else if (source is BundledPluginSource) {
-      final catalogEntry = _findCatalog(existing.id);
-      if (catalogEntry?.updateSource case final remote?) {
-        source = PluginSource.parse(remote);
+
+    Future<void> beforeReplace(String newId) async {
+      if (newId != id) {
+        throw PluginInstallException(
+          'Refusing to update "$id": package manifest changed id to "$newId".',
+        );
       }
+      await _stopAndDropProcess(id, reason: 'Plugin "$id" was updated.');
     }
+
+    final parsedSource = PluginSource.parse(existing.source);
+    final isLegacyOfficial =
+        !existing.isLinked &&
+        (_findCatalog(existing.id)?.bundled ?? false) &&
+        isLegacyOfficialGitHubSource(existing.source, existing.id);
+
+    if (parsedSource is BundledPluginSource || isLegacyOfficial) {
+      final runtime = await _assets.ensureExtracted();
+      final state = _currentBundledState(existing, runtime?.version);
+      if (runtime != null && _allowRegistryForRuntime(runtime)) {
+        PluginRegistryIndex? index;
+        try {
+          index = await _installer.fetchRegistryIndex(
+            _pluginRegistryUrl,
+            publicKey: _registryPublicKey,
+            expectedHostApi: _hostApi,
+          );
+        } on Object catch (error) {
+          debugPrint('Plugin registry lookup failed for "$id": $error');
+        }
+        if (index != null &&
+            index.generation >= _minAcceptedRegistryGeneration()) {
+          if (index.generation > _lastRegistryGeneration) {
+            _lastRegistryGeneration = index.generation;
+          }
+          final entry = index.plugins[existing.id];
+          if (entry != null &&
+              entry.generation > state.generation &&
+              entry.rev != state.rev) {
+            if (!entry.isCompatibleWithApp(_appVersion)) {
+              throw PluginInstallException(
+                'A newer version of "${existing.id}" requires BaoCode '
+                '${entry.minAppVersion} or newer '
+                '(current: ${_appVersion.marketing}).',
+              );
+            }
+            final result = await _installer.installFromRegistryEntry(
+              entry,
+              runtimeVersion: runtime.version,
+              publicKey: _registryPublicKey,
+              onProgress: onProgress,
+              verifyStaged: (dir, manifest) =>
+                  _verifyStagedForId(id, dir, manifest),
+              beforeReplace: beforeReplace,
+              enabled: existing.enabled,
+            );
+            _upsertRecord(result.record);
+            _clearModelState(id);
+            await _saveInstalled();
+            _notify();
+            return result.record;
+          }
+        }
+      }
+
+      if (!isLegacyOfficial &&
+          state.parsed != null &&
+          state.parsed!.isRegistry &&
+          state.parsed!.hostApi == _hostApi &&
+          runtime != null &&
+          state.parsed!.runtimeVersion == runtime.version) {
+        return existing;
+      }
+
+      final result = await _installer.install(
+        BundledPluginSource(existing.id),
+        onProgress: onProgress,
+        verifyStaged: (dir, manifest) => _verifyStagedForId(id, dir, manifest),
+        beforeReplace: beforeReplace,
+        enabled: existing.enabled,
+      );
+      _upsertRecord(result.record);
+      _clearModelState(id);
+      await _saveInstalled();
+      _notify();
+      return result.record;
+    }
+
+    final source = parsedSource is LocalPluginSource
+        ? parsedSource.copyWith(link: existing.isLinked)
+        : parsedSource;
     final result = await _installer.install(
       source,
       onProgress: onProgress,
-      beforeReplace: (newId) async {
-        if (newId != id) {
-          throw PluginInstallException(
-            'Refusing to update "$id": package manifest changed id to "$newId".',
-          );
-        }
-        await _stopAndDropProcess(id);
-      },
+      verifyStaged: (dir, manifest) => _verifyStagedForId(id, dir, manifest),
+      beforeReplace: beforeReplace,
       enabled: existing.enabled,
     );
     _upsertRecord(result.record);
@@ -630,13 +1151,19 @@ class IoKernelPluginManager extends KernelPluginManager {
     final existing = _find(id);
     if (existing == null) return;
     final canonicalId = existing.id;
-    await _stopAndDropProcess(canonicalId);
+    await _stopAndDropProcess(
+      canonicalId,
+      reason: 'Plugin "$canonicalId" was uninstalled.',
+    );
     _liveCapabilities.remove(canonicalId);
     final removedCache = _clearModelState(canonicalId, includeCache: true);
     final removedQuota = _quotas.remove(canonicalId) != null;
     _clearScopedState(canonicalId);
+    final removedDir = _installer.installDirFor(existing);
     await _installer.uninstall(existing, deleteData: deleteData);
     _installed.removeWhere((record) => record.id == canonicalId);
+    _enabledPluginsCache = null;
+    invalidatePluginIconCache(removedDir);
     await _saveInstalled();
     if (removedCache) await _saveModelsCacheNow();
     if (removedQuota) await _saveQuotaCacheNow();
@@ -671,9 +1198,10 @@ class IoKernelPluginManager extends KernelPluginManager {
     final current = _installed[index];
     if (current.enabled == enabled) return;
     if (!enabled) {
-      await _stopAndDropProcess(id);
+      await _stopAndDropProcess(id, reason: 'Plugin "$id" was disabled.');
     }
     _installed[index] = current.copyWith(enabled: enabled);
+    _enabledPluginsCache = null;
     await _saveInstalled();
     _notify();
   }
@@ -683,7 +1211,7 @@ class IoKernelPluginManager extends KernelPluginManager {
     final index = _installed.indexWhere((record) => record.id == id);
     if (index < 0) return;
     final current = _installed[index];
-    await _stopAndDropProcess(id);
+    await _stopAndDropProcess(id, reason: 'Plugin "$id" was reloaded.');
     _liveCapabilities.remove(id);
     _clearModelState(id);
     final dir = _installer.installDirFor(current);
@@ -693,6 +1221,8 @@ class IoKernelPluginManager extends KernelPluginManager {
       version: refreshed.version,
       manifest: refreshed,
     );
+    _enabledPluginsCache = null;
+    invalidatePluginIconCache(dir);
     await _saveInstalled();
     _notify();
   }
@@ -782,6 +1312,13 @@ class IoKernelPluginManager extends KernelPluginManager {
 
   @override
   Future<PluginHealthCheck> checkHealth(String id) async {
+    await ready;
+    if (_disposed) {
+      return PluginHealthCheck(
+        status: KernelHealthStatus.failed,
+        message: 'Plugin "$id" is not installed.',
+      );
+    }
     final record = _find(id);
     if (record == null) {
       return PluginHealthCheck(
@@ -789,9 +1326,25 @@ class IoKernelPluginManager extends KernelPluginManager {
         message: 'Plugin "$id" is not installed.',
       );
     }
-    final process = _processFor(record);
+    var activeRecord = record;
+    PluginProcess? process;
     try {
       await _ensureLocalRuntimeIfNeeded(record.id);
+      if (_disposed) {
+        return PluginHealthCheck(
+          status: KernelHealthStatus.failed,
+          message: 'Plugin "$id" is not installed.',
+        );
+      }
+      final current = _find(record.id);
+      if (current == null) {
+        return PluginHealthCheck(
+          status: KernelHealthStatus.failed,
+          message: 'Plugin "$id" is not installed.',
+        );
+      }
+      activeRecord = current;
+      process = _processFor(current);
       final result = await process.request(
         'plugin/checkHealth',
         null,
@@ -799,7 +1352,7 @@ class IoKernelPluginManager extends KernelPluginManager {
       );
       return PluginEventCodec.decodeHealthCheck(result);
     } on PluginInstallException catch (error) {
-      final tail = process.stderrTail(20);
+      final tail = process?.stderrTail(20) ?? '';
       final rawDetail = error.detail?.trim();
       final detail = rawDetail != null && rawDetail.isNotEmpty
           ? _sanitizeMessage(rawDetail)
@@ -808,17 +1361,17 @@ class IoKernelPluginManager extends KernelPluginManager {
         status: KernelHealthStatus.failed,
         message: _sanitizeMessage(error.message),
         detail: detail,
-        installCommand: record.manifest.cli?.installCommand,
-        loginHint: record.manifest.cli?.loginHint,
+        installCommand: activeRecord.manifest.cli?.installCommand,
+        loginHint: activeRecord.manifest.cli?.loginHint,
       );
     } on Object catch (error) {
-      final tail = process.stderrTail(20);
+      final tail = process?.stderrTail(20) ?? '';
       return PluginHealthCheck(
         status: KernelHealthStatus.failed,
         message: _sanitizeMessage('$error'),
         detail: tail.isEmpty ? null : tail,
-        installCommand: record.manifest.cli?.installCommand,
-        loginHint: record.manifest.cli?.loginHint,
+        installCommand: activeRecord.manifest.cli?.installCommand,
+        loginHint: activeRecord.manifest.cli?.loginHint,
       );
     }
   }
@@ -883,6 +1436,14 @@ class IoKernelPluginManager extends KernelPluginManager {
     bool force = false,
     String? host,
   }) {
+    if ((host == null || host.isEmpty) &&
+        !_initialized &&
+        _initializing != null) {
+      return ready.then((_) {
+        if (_disposed) return null;
+        return refreshPluginQuota(id, force: force, host: host);
+      });
+    }
     final record = _find(id);
     if (record == null || _disposed) return Future.value(null);
     final canonicalId = record.id;
@@ -915,7 +1476,9 @@ class IoKernelPluginManager extends KernelPluginManager {
     _notifyQuota();
     try {
       if (!isRemote) await _ensureLocalRuntimeIfNeeded(canonicalId);
-      final process = _processForScope(record, host);
+      final current = _find(canonicalId);
+      if (current == null || _disposed) return _quotas[key];
+      final process = _processForScope(current, host);
       if (process == null) return _quotas[key];
       final snapshot = await process.getQuota(refresh: force);
       if (_disposed) return snapshot;
@@ -938,11 +1501,249 @@ class IoKernelPluginManager extends KernelPluginManager {
   }
 
   @override
+  Future<PluginAccountsSnapshot?> refreshPluginAccounts(
+    String id, {
+    bool refresh = false,
+    String? host,
+  }) {
+    if ((host == null || host.isEmpty) &&
+        !_initialized &&
+        _initializing != null) {
+      return ready.then((_) {
+        if (_disposed) return null;
+        return refreshPluginAccounts(id, refresh: refresh, host: host);
+      });
+    }
+    final record = _find(id);
+    if (record == null || _disposed) return Future.value(null);
+    final key = _scopeKey(record.id, host);
+    if (!refresh) {
+      if (_accountsRefreshes[key] case final existing?) return existing;
+    }
+    late final Future<PluginAccountsSnapshot?> future;
+    future = _refreshPluginAccounts(record, refresh: refresh, host: host)
+        .whenComplete(() {
+          if (identical(_accountsRefreshes[key], future)) {
+            _accountsRefreshes.remove(key);
+          }
+        });
+    _accountsRefreshes[key] = future;
+    return future;
+  }
+
+  Future<PluginAccountsSnapshot?> _refreshPluginAccounts(
+    InstalledPluginRecord record, {
+    required bool refresh,
+    required String? host,
+  }) async {
+    final canonicalId = record.id;
+    final key = _scopeKey(canonicalId, host);
+    final isRemote = host != null && host.isNotEmpty;
+    _loadingAccounts.add(key);
+    _accountsErrors.remove(key);
+    _notify();
+    try {
+      if (!isRemote) await _ensureLocalRuntimeIfNeeded(canonicalId);
+      final current = _find(canonicalId);
+      if (current == null || _disposed) return _accounts[key];
+      final process = _processForScope(current, host);
+      if (process == null) return _accounts[key];
+      final snapshot = await process.getAccounts(refresh: refresh);
+      if (_disposed) return snapshot;
+      if (snapshot != null) {
+        _accounts[key] = snapshot;
+        _notifyQuota();
+      }
+      return snapshot ?? _accounts[key];
+    } on Object catch (error) {
+      if (!_isMethodUnsupported(error) && !_disposed) {
+        _accountsErrors[key] = _sanitizeMessage(
+          error is PluginInstallException ? error.message : '$error',
+        );
+      }
+      return _accounts[key];
+    } finally {
+      _loadingAccounts.remove(key);
+      _notify();
+    }
+  }
+
+  @override
+  Future<PluginAccountActionResult> runPluginAccountAction(
+    String id, {
+    required String action,
+    String? accountId,
+    bool? enabled,
+    String? label,
+    List<String>? order,
+    String? strategy,
+    Map<String, Object?> params = const {},
+    String? host,
+    Future<void>? cancel,
+  }) async {
+    final isRemote = host != null && host.isNotEmpty;
+    if (!isRemote) await ready;
+    if (_disposed) {
+      return const PluginAccountActionResult(
+        ok: false,
+        message: LocalizedText.plain('Cancelled.'),
+      );
+    }
+    final record = _find(id);
+    if (record == null) {
+      return PluginAccountActionResult(
+        ok: false,
+        message: LocalizedText.plain('Plugin "$id" is not installed.'),
+      );
+    }
+    final canonicalId = record.id;
+    final key = _scopeKey(canonicalId, host);
+    try {
+      if (!isRemote) await _ensureLocalRuntimeIfNeeded(canonicalId);
+      if (_disposed) {
+        return const PluginAccountActionResult(
+          ok: false,
+          message: LocalizedText.plain('Cancelled.'),
+        );
+      }
+      final current = _find(canonicalId);
+      if (current == null) {
+        return PluginAccountActionResult(
+          ok: false,
+          message: LocalizedText.plain('Plugin "$id" is not installed.'),
+        );
+      }
+      final process = _processForScope(current, host);
+      if (process == null) {
+        return const PluginAccountActionResult(
+          ok: false,
+          message: LocalizedText.plain(
+            'Remote plugins are not configured on this host.',
+          ),
+        );
+      }
+      final result = await process.runAccountAction(
+        action: action,
+        accountId: accountId,
+        enabled: enabled,
+        label: label,
+        order: order,
+        strategy: strategy,
+        params: params,
+        cancel: cancel,
+      );
+      if (result.accounts case final updated?) {
+        _accounts[key] = updated;
+        _accountsErrors.remove(key);
+        _notifyQuota();
+        _notify();
+      }
+      if (result.openUrl case final rawUrl? when rawUrl.isNotEmpty) {
+        final uri = Uri.tryParse(rawUrl);
+        if (uri != null &&
+            (uri.scheme == 'http' || uri.scheme == 'https') &&
+            uri.host.isNotEmpty) {
+          unawaited(_onOpenUrl(uri).catchError((Object _) => false));
+        }
+      }
+      final followUps = <Future<void>>[
+        if (result.accounts == null && result.ok)
+          refreshPluginAccounts(
+            canonicalId,
+            refresh: false,
+            host: host,
+          ).then((_) {}, onError: (Object _) {}),
+        if (result.refreshStatus)
+          refreshPluginStatus(
+            canonicalId,
+            refresh: true,
+            host: host,
+          ).then((_) {}, onError: (Object _) {}),
+        if (result.refreshModels)
+          (host != null && host.isNotEmpty
+                  ? _refreshRemotePluginModels(current, host)
+                  : refreshPluginModels(canonicalId))
+              .catchError((Object _) {}),
+        if (result.refreshQuota)
+          refreshPluginQuota(
+            canonicalId,
+            force: true,
+            host: host,
+          ).then((_) {}, onError: (Object _) {}),
+      ];
+      if (followUps.isNotEmpty) {
+        await Future.wait(followUps);
+      }
+      return result;
+    } on RpcCancelled {
+      return const PluginAccountActionResult(
+        ok: false,
+        message: LocalizedText.plain('Cancelled.'),
+      );
+    } on PluginInstallException catch (error) {
+      return PluginAccountActionResult(
+        ok: false,
+        message: LocalizedText.plain(_sanitizeMessage(error.message)),
+      );
+    } on Object catch (error) {
+      return PluginAccountActionResult(
+        ok: false,
+        message: LocalizedText.plain(_sanitizeMessage('$error')),
+      );
+    } finally {
+      _actionProgress[key]?.remove(action);
+      if (!_disposed) _notify();
+    }
+  }
+
+  @override
+  Future<PluginAccountSelectResult?> selectPluginAccount(
+    String id, {
+    String? sessionId,
+    String? model,
+    String? strategy,
+    List<String>? exclude,
+    bool peek = false,
+    String? host,
+  }) async {
+    final isRemote = host != null && host.isNotEmpty;
+    if (!isRemote) await ready;
+    if (_disposed) return null;
+    final record = _find(id);
+    if (record == null) return null;
+    try {
+      if (!isRemote) await _ensureLocalRuntimeIfNeeded(record.id);
+      if (_disposed) return null;
+      final current = _find(record.id);
+      if (current == null) return null;
+      final process = _processForScope(current, host);
+      if (process == null) return null;
+      return await process.selectAccount(
+        sessionId: sessionId,
+        model: model,
+        strategy: strategy,
+        exclude: exclude,
+        peek: peek,
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  @override
   Future<PluginStatusPanel?> refreshPluginStatus(
     String id, {
     bool refresh = false,
     String? host,
   }) {
+    if ((host == null || host.isEmpty) &&
+        !_initialized &&
+        _initializing != null) {
+      return ready.then((_) {
+        if (_disposed) return null;
+        return refreshPluginStatus(id, refresh: refresh, host: host);
+      });
+    }
     final record = _find(id);
     if (record == null || _disposed) return Future.value(null);
     final key = _scopeKey(record.id, host);
@@ -972,7 +1773,9 @@ class IoKernelPluginManager extends KernelPluginManager {
     _notify();
     try {
       if (!isRemote) await _ensureLocalRuntimeIfNeeded(record.id);
-      final process = _processForScope(record, host);
+      final current = _find(record.id);
+      if (current == null || _disposed) return _statuses[key];
+      final process = _processForScope(current, host);
       if (process == null) return _statuses[key];
       final panel = await process.getStatus(refresh: refresh);
       if (_disposed) return panel;
@@ -999,6 +1802,14 @@ class IoKernelPluginManager extends KernelPluginManager {
     String? host,
     Future<void>? cancel,
   }) async {
+    final isRemote = host != null && host.isNotEmpty;
+    if (!isRemote) await ready;
+    if (_disposed) {
+      return const PluginActionResult(
+        ok: false,
+        message: LocalizedText.plain('Cancelled.'),
+      );
+    }
     final record = _find(id);
     if (record == null) {
       return PluginActionResult(
@@ -1008,10 +1819,22 @@ class IoKernelPluginManager extends KernelPluginManager {
     }
     final canonicalId = record.id;
     final key = _scopeKey(canonicalId, host);
-    final isRemote = host != null && host.isNotEmpty;
     try {
       if (!isRemote) await _ensureLocalRuntimeIfNeeded(canonicalId);
-      final process = _processForScope(record, host);
+      if (_disposed) {
+        return const PluginActionResult(
+          ok: false,
+          message: LocalizedText.plain('Cancelled.'),
+        );
+      }
+      final current = _find(canonicalId);
+      if (current == null) {
+        return PluginActionResult(
+          ok: false,
+          message: LocalizedText.plain('Plugin "$id" is not installed.'),
+        );
+      }
+      final process = _processForScope(current, host);
       if (process == null) {
         return const PluginActionResult(
           ok: false,
@@ -1042,7 +1865,7 @@ class IoKernelPluginManager extends KernelPluginManager {
           ).then((_) {}, onError: (Object _) {}),
         if (result.refreshModels)
           (host != null && host.isNotEmpty
-                  ? _refreshRemotePluginModels(record, host)
+                  ? _refreshRemotePluginModels(current, host)
                   : refreshPluginModels(canonicalId))
               .catchError((Object _) {}),
         if (result.refreshQuota)
@@ -1084,8 +1907,10 @@ class IoKernelPluginManager extends KernelPluginManager {
     if (cwd == null || cwd.isEmpty) return (null, cwd);
     final host = RemoteLocation.hostOf(cwd);
     if (host == null) return (null, cwd);
-    final path = RemoteLocation.pathOf(cwd);
-    return (host, path.isEmpty ? null : path);
+    // All plugins run locally on desktop even for remote SSH/WSL projects;
+    // do not route cwd-derived model/auxiliary/lifecycle calls to a remote
+    // process or forward a raw `ssh://` URI as a local directory.
+    return (null, null);
   }
 
   @override
@@ -1099,13 +1924,17 @@ class IoKernelPluginManager extends KernelPluginManager {
     String? cwd,
     Future<void>? cancel,
   }) async {
+    final (host, scopedCwd) = _resolveScope(cwd);
+    if (host == null) await ready;
+    if (_disposed) return null;
     final record = _find(id);
     if (record == null || !record.enabled) return null;
-    final (host, scopedCwd) = _resolveScope(cwd);
-    if (host != null && !record.manifest.supportsRemote) return null;
     try {
       if (host == null) await _ensureLocalRuntimeIfNeeded(record.id);
-      final process = _processForScope(record, host);
+      if (_disposed) return null;
+      final current = _find(record.id);
+      if (current == null || !current.enabled) return null;
+      final process = _processForScope(current, host);
       if (process == null) return null;
       final res = await process.auxiliaryPrompt(
         prompt: prompt,
@@ -1132,13 +1961,17 @@ class IoKernelPluginManager extends KernelPluginManager {
     String? remoteSessionId,
     String? cwd,
   }) async {
+    final (host, scopedCwd) = _resolveScope(cwd);
+    if (host == null) await ready;
+    if (_disposed) return;
     final record = _find(id);
     if (record == null) return;
-    final (host, scopedCwd) = _resolveScope(cwd);
-    if (host != null && !record.manifest.supportsRemote) return;
     try {
       if (host == null) await _ensureLocalRuntimeIfNeeded(record.id);
-      final process = _processForScope(record, host);
+      if (_disposed) return;
+      final current = _find(record.id);
+      if (current == null) return;
+      final process = _processForScope(current, host);
       if (process == null) return;
       await process.forgetSession(
         sessionId: sessionId,
@@ -1157,13 +1990,17 @@ class IoKernelPluginManager extends KernelPluginManager {
     String? remoteSessionId,
     String? cwd,
   }) async {
+    final (host, scopedCwd) = _resolveScope(cwd);
+    if (host == null) await ready;
+    if (_disposed) return null;
     final record = _find(id);
     if (record == null) return null;
-    final (host, scopedCwd) = _resolveScope(cwd);
-    if (host != null && !record.manifest.supportsRemote) return null;
     try {
       if (host == null) await _ensureLocalRuntimeIfNeeded(record.id);
-      final process = _processForScope(record, host);
+      if (_disposed) return null;
+      final current = _find(record.id);
+      if (current == null) return null;
+      final process = _processForScope(current, host);
       if (process == null) return null;
       return await process.restoreSwarm(
         sessionId: sessionId,
@@ -1181,13 +2018,17 @@ class IoKernelPluginManager extends KernelPluginManager {
     required String conversationId,
     String? cwd,
   }) async {
+    final (host, scopedCwd) = _resolveScope(cwd);
+    if (host == null) await ready;
+    if (_disposed) return const [];
     final record = _find(id);
     if (record == null) return const [];
-    final (host, scopedCwd) = _resolveScope(cwd);
-    if (host != null && !record.manifest.supportsRemote) return const [];
     try {
       if (host == null) await _ensureLocalRuntimeIfNeeded(record.id);
-      final process = _processForScope(record, host);
+      if (_disposed) return const [];
+      final current = _find(record.id);
+      if (current == null) return const [];
+      final process = _processForScope(current, host);
       if (process == null) return const [];
       return await process.readSwarmTranscript(
         conversationId: conversationId,
@@ -1200,13 +2041,17 @@ class IoKernelPluginManager extends KernelPluginManager {
 
   @override
   Future<void> warmPlugin(String id, {String? cwd}) async {
+    final (host, scopedCwd) = _resolveScope(cwd);
+    if (host == null) await ready;
+    if (_disposed) return;
     final record = _find(id);
     if (record == null || !record.enabled) return;
-    final (host, scopedCwd) = _resolveScope(cwd);
-    if (host != null && !record.manifest.supportsRemote) return;
     try {
       if (host == null) await _ensureLocalRuntimeIfNeeded(record.id);
-      final process = _processForScope(record, host);
+      if (_disposed) return;
+      final current = _find(record.id);
+      if (current == null || !current.enabled) return;
+      final process = _processForScope(current, host);
       if (process == null) return;
       await process.warm(cwd: scopedCwd);
     } on Object {
@@ -1216,11 +2061,16 @@ class IoKernelPluginManager extends KernelPluginManager {
 
   @override
   Future<Map<String, Object?>?> exportLocalCredentials(String id) async {
+    await ready;
+    if (_disposed) return null;
     final record = _find(id);
     if (record == null) return null;
     try {
       await _ensureLocalRuntimeIfNeeded(record.id);
-      return await _processFor(record).exportLocalCredentials();
+      if (_disposed) return null;
+      final current = _find(record.id);
+      if (current == null) return null;
+      return await _processFor(current).exportLocalCredentials();
     } on Object {
       return null;
     }
@@ -1258,9 +2108,13 @@ class IoKernelPluginManager extends KernelPluginManager {
     if (!includeCache) return false;
     final removedLocalCache =
         _cachedModels.containsKey(canonicalId) ||
-        _cachedEfforts.containsKey(canonicalId);
+        _cachedEfforts.containsKey(canonicalId) ||
+        _cachedContexts.containsKey(canonicalId) ||
+        _cachedFast.containsKey(canonicalId);
     _cachedModels.removeWhere((k, _) => match(k));
     _cachedEfforts.removeWhere((k, _) => match(k));
+    _cachedContexts.removeWhere((k, _) => match(k));
+    _cachedFast.removeWhere((k, _) => match(k));
     _loadingModels.removeWhere(match);
     return removedLocalCache;
   }
@@ -1270,6 +2124,9 @@ class IoKernelPluginManager extends KernelPluginManager {
     _quotas.removeWhere((k, _) => matches(k));
     _quotaErrors.removeWhere((k, _) => matches(k));
     _loadingQuotas.removeWhere(matches);
+    _accounts.removeWhere((k, _) => matches(k));
+    _accountsErrors.removeWhere((k, _) => matches(k));
+    _loadingAccounts.removeWhere(matches);
     _statuses.removeWhere((k, _) => matches(k));
     _statusErrors.removeWhere((k, _) => matches(k));
     _loadingStatuses.removeWhere(matches);
@@ -1277,6 +2134,7 @@ class IoKernelPluginManager extends KernelPluginManager {
   }
 
   Future<void> _ensureLocalRuntimeIfNeeded(String pluginId) async {
+    await ready;
     if (_channelFactoryFor?.call(pluginId) != null) return;
     await _ensureRuntime();
   }
@@ -1358,13 +2216,24 @@ class IoKernelPluginManager extends KernelPluginManager {
     } else {
       _installed.add(record);
     }
+    _enabledPluginsCache = null;
+    invalidatePluginIconCache(_installer.installDirFor(record));
   }
 
   Future<void> _loadInstalled() async {
     _installed.clear();
+    _enabledPluginsCache = null;
+    _lastRegistryGeneration = 0;
     try {
       if (!await _installedFile.exists()) return;
       final decoded = jsonDecode(await _installedFile.readAsString());
+      if (decoded is Map && decoded['registryGeneration'] is int) {
+        final storedApi = decoded['registryHostApi'];
+        final gen = decoded['registryGeneration'] as int;
+        if (gen > 0 && (storedApi == null || storedApi == _hostApi)) {
+          _lastRegistryGeneration = gen;
+        }
+      }
       final list = switch (decoded) {
         final List items => items,
         {'plugins': final List items} => items,
@@ -1387,6 +2256,10 @@ class IoKernelPluginManager extends KernelPluginManager {
     await Directory(kernelsDirPath).create(recursive: true);
     final payload = {
       'version': 1,
+      if (_lastRegistryGeneration > 0) ...{
+        'registryHostApi': _hostApi,
+        'registryGeneration': _lastRegistryGeneration,
+      },
       'plugins': [for (final record in _installed) record.toJson()],
     };
     await writeFileAtomically(
@@ -1398,6 +2271,8 @@ class IoKernelPluginManager extends KernelPluginManager {
   Future<void> _loadModelsCache() async {
     _cachedModels.clear();
     _cachedEfforts.clear();
+    _cachedContexts.clear();
+    _cachedFast.clear();
     _loadedModels.clear();
     try {
       if (!await _modelsCacheFile.exists()) return;
@@ -1434,11 +2309,50 @@ class IoKernelPluginManager extends KernelPluginManager {
             }
           }
         }
+        final contexts = <String, List<KernelOption>>{};
+        final rawContexts = value['contexts'];
+        if (rawContexts is Map) {
+          for (final MapEntry(key: modelKey, value: list)
+              in rawContexts.entries) {
+            if (modelKey is! String || list is! List) continue;
+            final opts = [
+              for (final item in list)
+                ?PluginEventCodec.decodeOption(
+                  item,
+                  defaultIcon: Icons.notes_rounded,
+                ),
+            ];
+            if (opts.isNotEmpty) {
+              contexts[modelKey] = List.unmodifiable(opts);
+            }
+          }
+        }
+        final fast = <String, List<KernelOption>>{};
+        final rawFast = value['fast'];
+        if (rawFast is Map) {
+          for (final MapEntry(key: modelKey, value: list) in rawFast.entries) {
+            if (modelKey is! String || list is! List) continue;
+            final opts = [
+              for (final item in list)
+                ?PluginEventCodec.decodeOption(
+                  item,
+                  defaultIcon: Icons.bolt_rounded,
+                ),
+            ];
+            fast[modelKey] = List.unmodifiable(opts);
+          }
+        }
         if (models.isNotEmpty) {
           _cachedModels[key] = List.unmodifiable(models);
         }
         if (efforts.isNotEmpty) {
           _cachedEfforts[key] = Map.unmodifiable(efforts);
+        }
+        if (contexts.isNotEmpty) {
+          _cachedContexts[key] = Map.unmodifiable(contexts);
+        }
+        if (fast.isNotEmpty) {
+          _cachedFast[key] = Map.unmodifiable(fast);
         }
       }
     } on Object {
@@ -1457,6 +2371,10 @@ class IoKernelPluginManager extends KernelPluginManager {
           if (!key.contains('\x00')) key,
         for (final key in _cachedEfforts.keys)
           if (!key.contains('\x00')) key,
+        for (final key in _cachedContexts.keys)
+          if (!key.contains('\x00')) key,
+        for (final key in _cachedFast.keys)
+          if (!key.contains('\x00')) key,
       };
       final plugins = <String, Object?>{
         for (final id in ids)
@@ -1466,6 +2384,17 @@ class IoKernelPluginManager extends KernelPluginManager {
             if (_cachedEfforts[id] case final efforts? when efforts.isNotEmpty)
               'efforts': {
                 for (final MapEntry(:key, :value) in efforts.entries)
+                  key: [for (final o in value) _encodeOption(o)],
+              },
+            if (_cachedContexts[id] case final contexts?
+                when contexts.isNotEmpty)
+              'contexts': {
+                for (final MapEntry(:key, :value) in contexts.entries)
+                  key: [for (final o in value) _encodeOption(o)],
+              },
+            if (_cachedFast[id] case final fast? when fast.isNotEmpty)
+              'fast': {
+                for (final MapEntry(:key, :value) in fast.entries)
                   key: [for (final o in value) _encodeOption(o)],
               },
           },
@@ -1500,7 +2429,7 @@ class IoKernelPluginManager extends KernelPluginManager {
   ) {
     if (a == null || a.length != b.length) return false;
     for (final MapEntry(:key, :value) in b.entries) {
-      if (!listEquals(a[key], value)) return false;
+      if (!a.containsKey(key) || !listEquals(a[key], value)) return false;
     }
     return true;
   }
@@ -1595,12 +2524,16 @@ class IoKernelPluginManager extends KernelPluginManager {
             _recordActionProgress(record.id, null, progress),
         onQuotaUpdated: (snapshot) =>
             _recordQuotaUpdated(record.id, null, snapshot),
+        onAccountsUpdated: (snapshot) =>
+            _recordAccountsUpdated(record.id, null, snapshot),
         onStatusUpdated: (panel) =>
             _recordStatusUpdated(record.id, null, panel),
         onModelsUpdated: (result) => recordPluginModels(
           record.id,
           result.models,
           efforts: result.allEffortsByModel,
+          contexts: result.allContextsByModel,
+          fast: result.allFastByModel,
         ),
         onCapabilities: (caps) {
           _liveCapabilities[record.id] = caps;
@@ -1644,12 +2577,16 @@ class IoKernelPluginManager extends KernelPluginManager {
             _recordActionProgress(record.id, host, progress),
         onQuotaUpdated: (snapshot) =>
             _recordQuotaUpdated(record.id, host, snapshot),
+        onAccountsUpdated: (snapshot) =>
+            _recordAccountsUpdated(record.id, host, snapshot),
         onStatusUpdated: (panel) =>
             _recordStatusUpdated(record.id, host, panel),
         onModelsUpdated: (result) => recordPluginModels(
           record.id,
           result.models,
           efforts: result.allEffortsByModel,
+          contexts: result.allContextsByModel,
+          fast: result.allFastByModel,
           host: host,
         ),
         onCapabilities: (caps) {
@@ -1676,11 +2613,18 @@ class IoKernelPluginManager extends KernelPluginManager {
       if (_disposed || rpcResult == null) return;
       final key = _scopeKey(record.id, host);
       final efforts = rpcResult.allEffortsByModel;
-      if (rpcResult.models.isNotEmpty || efforts.isNotEmpty) {
+      final contexts = rpcResult.allContextsByModel;
+      final fast = rpcResult.allFastByModel;
+      if (rpcResult.models.isNotEmpty ||
+          efforts.isNotEmpty ||
+          contexts.isNotEmpty ||
+          fast.isNotEmpty) {
         recordPluginModels(
           record.id,
           rpcResult.models,
           efforts: efforts,
+          contexts: contexts,
+          fast: fast,
           host: host,
         );
       } else {
@@ -1722,6 +2666,23 @@ class IoKernelPluginManager extends KernelPluginManager {
     _notifyQuota();
   }
 
+  void _recordAccountsUpdated(
+    String pluginId,
+    String? host,
+    PluginAccountsSnapshot? snapshot,
+  ) {
+    if (_disposed) return;
+    final key = _scopeKey(pluginId, host);
+    if (snapshot == null) {
+      _accounts.remove(key);
+    } else {
+      _accounts[key] = snapshot;
+    }
+    _accountsErrors.remove(key);
+    _notifyQuota();
+    _notify();
+  }
+
   void _recordStatusUpdated(
     String pluginId,
     String? host,
@@ -1734,7 +2695,7 @@ class IoKernelPluginManager extends KernelPluginManager {
     _notify();
   }
 
-  Future<void> _stopAndDropProcess(String id) async {
+  Future<void> _stopAndDropProcess(String id, {String? reason}) async {
     final toStop = <PluginProcess>[];
     if (_processes.remove(id) case final local?) {
       toStop.add(local);
@@ -1749,7 +2710,7 @@ class IoKernelPluginManager extends KernelPluginManager {
       }
     }
     if (toStop.isNotEmpty) {
-      await Future.wait([for (final proc in toStop) proc.stop()]);
+      await Future.wait([for (final proc in toStop) proc.stop(reason: reason)]);
     }
   }
 

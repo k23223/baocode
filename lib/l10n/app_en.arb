@@ -3019,6 +3019,17 @@
     }
   },
   "commonRefresh": "Refresh",
+  "scmRefreshCurrentRepository": "Refresh Current Repository Status",
+  "scmRescanProjectRepositories": "Rescan Project Repositories",
+  "scmRescanningProjectRepositories": "Scanning project repositories…",
+  "scmRescanProjectRepositoriesTooltip": "Find Git repositories in the open project folders and update the repository list.",
+  "scmRescanRepositoriesFound": "{count, plural, =1{Found 1 new repository.} other{Found {count} new repositories.}}",
+  "@scmRescanRepositoriesFound": {"placeholders": {"count": {"type": "int"}}},
+  "scmRescanRepositoriesUpToDate": "Repository list is up to date.",
+  "scmRescanRepositoriesUpdated": "Repository list updated.",
+  "scmRescanRepositoriesNone": "No Git repositories found.",
+  "scmRescanRepositoriesFailed": "Could not rescan project repositories: {error}",
+  "@scmRescanRepositoriesFailed": {"placeholders": {"error": {"type": "String"}}},
   "commonMoreActions": "More Actions...",
   "commonCollapseAll": "Collapse All",
   "commonYes": "Yes",
@@ -9831,6 +9842,21 @@
   "pluginsCapSwarm": "Multi-agent swarm",
   "pluginsCapSubagents": "Subagents",
   "pluginsCapQuota": "Quota",
+  "pluginsCapAccounts": "Multi-account",
+  "pluginsAccountUse": "Use",
+  "pluginsAccountActive": "Active",
+  "pluginsAccountRenameTitle": "Rename account",
+  "pluginsAccountRenamePlaceholder": "Account label",
+  "pluginsAccountMoveUp": "Move up",
+  "pluginsAccountMoveDown": "Move down",
+  "pluginsAccountRemoveConfirm": "Remove account \"{label}\"? Its stored credentials in BaoCode will be deleted.",
+  "@pluginsAccountRemoveConfirm": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
   "pluginsCapAuxiliary": "Auxiliary prompts",
   "pluginsCapRemote": "Remote hosts",
   "pluginsCapAuth": "Authentication",
@@ -9863,5 +9889,95 @@
   "pluginsCapConfirmModelSwitch": "Model switch prompt",
   "pluginsCapModelFallback": "Model fallback",
   "pluginsCapStartPlans": "Plan mode",
-  "pluginsCapCatalog": "Sessions"
+  "pluginsCapCatalog": "Sessions",
+  "pluginsFilterAll": "All",
+  "pluginsFilterEnabled": "Enabled",
+  "pluginsFilterAvailable": "Available",
+  "pluginsSectionEnabled": "Enabled",
+  "pluginsEmptyEnabled": "No plugins enabled yet.",
+  "pluginsClearSearch": "Clear search",
+  "pluginsCliPrerequisites": "Prerequisites",
+  "pluginsCliToolHeading": "Command-line tool",
+  "pluginsCliMissingTitle": "{binary} not found",
+  "@pluginsCliMissingTitle": {
+    "placeholders": {
+      "binary": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginsCliRecheck": "Recheck",
+  "pluginsCliSetupGuide": "Install & sign-in guide",
+  "pluginsAdvancedHeading": "Advanced options",
+  "pluginsAdvancedCount": "{count, plural, =1{1 option} other{{count} options}}",
+  "@pluginsAdvancedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsMoreInfoHeading": "More info",
+  "pluginsInfoVersion": "Version",
+  "pluginsInfoSource": "Source",
+  "pluginsInfoHomepage": "Homepage",
+  "pluginsDefaultPathHint": "Defaults to searching PATH",
+  "pluginsInstallSemantic": "Install {name}",
+  "@pluginsInstallSemantic": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginsEnabledMissingCliToast": "Enabled {name}, {binary} not found",
+  "@pluginsEnabledMissingCliToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "binary": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginsToastConfigure": "Configure",
+  "pluginsToastInstalled": "Installed {name}",
+  "@pluginsToastInstalled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginsToastUninstalled": "Uninstalled {name}",
+  "@pluginsToastUninstalled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginsSandboxDangerHint": "Allows reading or writing outside the workspace and running commands without restrictions.",
+  "customizeSearchKind": "Search {kind}…",
+  "@customizeSearchKind": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "customizeSaveIn": "Save in",
+  "customizeReadOnlyShort": "Read only",
+  "mcpConnectionHeading": "Connection",
+  "mcpToolsHeading": "Tools",
+  "stashResetFilters": "Reset",
+  "stashListHint": "{modifier}-click to select multiple · Click status to mark done · Drag to reference",
+  "@stashListHint": {
+    "placeholders": {
+      "modifier": {
+        "type": "String"
+      }
+    }
+  }
 }

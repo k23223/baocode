@@ -5,17 +5,25 @@ import { join } from "node:path";
 
 import {
   PROTOCOL_VERSION,
+  buildMcpEnvBindings,
   createSessionEmitter,
   defineKernel,
+  extractBearerToken,
   findExecutable,
+  formatForeignBriefBody,
+  formatForeignBriefReminder,
   parseCliArgs,
   parseUnifiedDiff,
   resolveLocalized,
+  resolveSessionMcpServers,
+  resolveSpawnCommand,
   splitPath,
+  startLocalMcpEndpoint,
 } from "../src/index.ts";
 import type {
   KernelCapability,
   KernelEvent,
+  KernelHostContext,
   KernelStatePatch,
 } from "../src/index.ts";
 
@@ -244,6 +252,77 @@ describe("findExecutable", () => {
   });
 });
 
+describe("resolveSpawnCommand", () => {
+  test("unwraps Windows npm .cmd shims to [node.exe, scriptPath, ...args]", () => {
+    const root = makeTempDir();
+    const binDir = join(root, "npm");
+    const scriptDir = join(binDir, "node_modules", "@openai", "codex", "bin");
+    mkdirSync(scriptDir, { recursive: true });
+    const nodeExe = join(binDir, "node.exe");
+    const scriptPath = join(scriptDir, "codex.js");
+    const cmdShim = join(binDir, "codex.cmd");
+    writeFileSync(nodeExe, "");
+    writeFileSync(scriptPath, "// entry\n");
+    writeFileSync(
+      cmdShim,
+      [
+        "@ECHO off",
+        "GOTO start",
+        ":find_dp0",
+        "SET dp0=%~dp0",
+        "EXIT /b",
+        ":start",
+        "SETLOCAL",
+        'IF EXIST "%dp0%\\node.exe" (SET "_prog=%dp0%\\node.exe") ELSE (SET "_prog=node")',
+        'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*',
+      ].join("\r\n"),
+    );
+
+    const specialArgs = [
+      "app-server",
+      "--stdio",
+      "-c",
+      'mcp_servers.baocode={url = "http://127.0.0.1:54354/mcp/0/baocode", enabled = true}',
+    ];
+    const resolved = resolveSpawnCommand(cmdShim, specialArgs, {
+      platform: "win32",
+      env: { PATH: "" },
+    });
+    expect(resolved.command).toBe(nodeExe);
+    expect(resolved.scriptPath).toBe(scriptPath);
+    expect(resolved.args).toEqual([scriptPath, ...specialArgs]);
+
+    // No-op on POSIX even if the filename ends in .cmd.
+    expect(
+      resolveSpawnCommand(cmdShim, specialArgs, { platform: "darwin" }),
+    ).toEqual({ command: cmdShim, args: specialArgs });
+  });
+
+  test("prefers sibling or target .exe directly when unwrapping Windows shims", () => {
+    const root = makeTempDir();
+    const binDir = join(root, "bin");
+    const vendorDir = join(root, "vendor");
+    mkdirSync(binDir, { recursive: true });
+    mkdirSync(vendorDir, { recursive: true });
+
+    const directExe = join(vendorDir, "tool.exe");
+    const wrapperBat = join(binDir, "tool.bat");
+    writeFileSync(directExe, "");
+    writeFileSync(wrapperBat, '@echo off\r\n"%~dp0\\..\\vendor\\tool.exe" %*\r\n');
+    expect(
+      resolveSpawnCommand(wrapperBat, ["--flag", '"quoted"'], { platform: "win32" }),
+    ).toEqual({ command: directExe, args: ["--flag", '"quoted"'] });
+
+    const siblingCmd = join(binDir, "native.cmd");
+    const siblingExe = join(binDir, "native.exe");
+    writeFileSync(siblingCmd, "@echo off\r\n");
+    writeFileSync(siblingExe, "");
+    expect(
+      resolveSpawnCommand(siblingCmd, ["-v"], { platform: "win32" }),
+    ).toEqual({ command: siblingExe, args: ["-v"] });
+  });
+});
+
 describe("createSessionEmitter", () => {
   test("emits all 20 event types, state patches, and convenience shortcuts", () => {
     const events: KernelEvent[] = [];
@@ -368,5 +447,457 @@ describe("createSessionEmitter", () => {
     // 2-arg emitter stays safe when stream() is called
     const v1Emit = createSessionEmitter(() => {}, () => {});
     expect(() => v1Emit.stream({ type: "ping" })).not.toThrow();
+  });
+});
+
+describe("ForeignBrief formatting", () => {
+  test("formatForeignBriefBody omits wrapper and returns null for empty briefs", () => {
+    expect(formatForeignBriefBody({ files: [], skills: [] })).toBeNull();
+    expect(formatForeignBriefReminder({ files: [], skills: [] })).toBeNull();
+    expect(
+      formatForeignBriefBody({
+        ownPrompt: true,
+        appendedSystemPrompt: "ignored",
+        files: [{ path: "CLAUDE.md", type: "project", text: "ignored" }],
+        skills: [{ name: "s", text: "- s: ignored" }],
+        skillsDirectory: "/ignored/skills",
+        autoMemoryDir: "/ignored/mem",
+      }),
+    ).toBeNull();
+
+    const body = formatForeignBriefBody({
+      instructions: "Follow rules",
+      files: [],
+      skills: [],
+    });
+    expect(body).toBe("Follow rules");
+    expect(body).not.toContain("<system-reminder>");
+  });
+
+  test("ownPrompt emits only systemPrompt and instructions", () => {
+    const out = formatForeignBriefReminder({
+      ownPrompt: true,
+      systemPrompt: "Custom sys",
+      instructions: "Custom inst",
+      appendedSystemPrompt: "Appended should not appear",
+      text: "Preformatted should not appear",
+      autoMemoryDir: "/mem/dir",
+      skillsDirectory: "/skills/dir",
+      files: [{ path: "CLAUDE.md", type: "project", text: "File secret" }],
+      skills: [{ name: "deploy", text: "- deploy: ship (/skills/dir/deploy/SKILL.md)" }],
+    })!;
+    expect(out).toContain("Custom sys");
+    expect(out).toContain("Custom inst");
+    expect(out).not.toContain("Appended should not appear");
+    expect(out).not.toContain("Preformatted should not appear");
+    expect(out).not.toContain("/mem/dir");
+    expect(out).not.toContain("/skills/dir");
+    expect(out).not.toContain("File secret");
+    expect(out).not.toContain("deploy");
+  });
+
+  test("includes autoMemoryDir, skillsDirectory, and brief.text without duplicating files/skills", () => {
+    const withText = formatForeignBriefBody({
+      text: [
+        "# The user's instructions",
+        "## /proj/CLAUDE.md (project)\n\nAlways test.",
+        "# Memory\nWrite memories in `/mem/proj/`.",
+        "# Skills\n- deploy: Ship it (/staged/skills/deploy/SKILL.md)",
+      ].join("\n\n"),
+      autoMemoryDir: "/mem/proj",
+      skillsDirectory: "/staged/skills",
+      files: [
+        { path: "/proj/CLAUDE.md", type: "project", text: "## /proj/CLAUDE.md (project)\n\nAlways test." },
+        { path: "/proj/EXTRA.md", type: "rule", text: "Extra rule" },
+        { path: "/proj/DUP.md", type: "rule", text: "Extra rule" },
+      ],
+      skills: [
+        { name: "deploy", text: "- deploy: Ship it (/staged/skills/deploy/SKILL.md)", path: "/staged/skills/deploy/SKILL.md" },
+        { name: "lint", description: "Run lint", text: "", path: "/other/lint/SKILL.md" },
+        { name: "lint", description: "Duplicate lint", text: "", path: "/other/lint/SKILL.md" },
+      ],
+    })!;
+    expect(withText.split("Always test.").length - 1).toBe(1);
+    expect(withText.split("Extra rule").length - 1).toBe(1);
+    expect(withText.split("# Memory").length - 1).toBe(1);
+    expect(withText.split("deploy: Ship it").length - 1).toBe(1);
+    expect(withText.split("lint: Run lint").length - 1).toBe(1);
+    expect(withText).not.toContain("Duplicate lint");
+    // skillsDirectory is still emitted even though a skill file lives under it.
+    expect(withText).toContain("Skills directory: /staged/skills");
+
+    // When brief.text is absent, autoMemoryDir guidance is added even if MEMORY.md is in files.
+    const withoutText = formatForeignBriefBody({
+      autoMemoryDir: "/mem/proj",
+      skillsDirectory: "/staged/skills",
+      files: [{ path: "/mem/proj/MEMORY.md", type: "autoMemory", text: "Existing note" }],
+      skills: [],
+    })!;
+    expect(withoutText).toContain("# Memory");
+    expect(withoutText).toContain("`/mem/proj/`");
+    expect(withoutText).toContain("Skills directory: /staged/skills");
+
+    // Does not duplicate skillsDirectory when already explicitly listed as a directory.
+    const alreadyDir = formatForeignBriefBody({
+      text: "# Skills\nSkills directory: /staged/skills\n- a: desc",
+      skillsDirectory: "/staged/skills",
+      files: [],
+      skills: [],
+    })!;
+    expect(alreadyDir.split("/staged/skills").length - 1).toBe(1);
+
+    // Dotfile subpaths (e.g. /.claude/...) and sibling extensions (.bak) must NOT suppress directory entries.
+    const dotSubpath = formatForeignBriefBody({
+      text: [
+        "# Skills\n- foo: desc (/tmp/staged/.claude/skills/foo/SKILL.md)",
+        "See also /tmp/staged.bak and /tmp/mem/.hidden.",
+      ].join("\n\n"),
+      skillsDirectory: "/tmp/staged",
+      autoMemoryDir: "/tmp/mem",
+      files: [],
+      skills: [],
+    })!;
+    expect(dotSubpath).toContain("Skills directory: /tmp/staged");
+    expect(dotSubpath).toContain("# Memory");
+    expect(dotSubpath).toContain("`/tmp/mem/`");
+
+    // Trailing sentence period (with no consumed slash and no following identifier char) IS a boundary.
+    const sentencePeriod = formatForeignBriefBody({
+      text: "Skills live in /tmp/staged. Memories live in /tmp/mem.",
+      skillsDirectory: "/tmp/staged",
+      autoMemoryDir: "/tmp/mem",
+      files: [],
+      skills: [],
+    })!;
+    expect(sentencePeriod.split("/tmp/staged").length - 1).toBe(1);
+    expect(sentencePeriod.split("/tmp/mem").length - 1).toBe(1);
+  });
+});
+
+describe("MCP loopback & header helpers", () => {
+  test("extractBearerToken and buildMcpEnvBindings handle casing and name collisions", () => {
+    expect(extractBearerToken(undefined)).toBeUndefined();
+    expect(extractBearerToken({})).toBeUndefined();
+    expect(extractBearerToken({ Authorization: "Basic abc" })).toBeUndefined();
+    expect(extractBearerToken({ Authorization: "Bearer   " })).toBeUndefined();
+    expect(extractBearerToken({ Authorization: "Bearer tok-1" })).toBe("tok-1");
+    expect(extractBearerToken({ authorization: "bearer tok-2" })).toBe("tok-2");
+
+    const { bindings, env } = buildMcpEnvBindings([
+      { name: "plugin:bdop:db", type: "http", url: "http://127.0.0.1:1/a", headers: { Authorization: "Bearer t1" } },
+      { name: "plugin-bdop-db", type: "http", url: "http://127.0.0.1:2/b", headers: { authorization: "bearer t2" } },
+      { name: "no-auth", type: "http", url: "http://127.0.0.1:3/c" },
+      { name: "///", type: "http", url: "http://127.0.0.1:4/d", headers: { Authorization: "Bearer t4" } },
+    ]);
+    expect(bindings.map((b) => b.envVar)).toEqual([
+      "BAOCODE_MCP_TOKEN_PLUGIN_BDOP_DB",
+      "BAOCODE_MCP_TOKEN_PLUGIN_BDOP_DB_2",
+      undefined,
+      "BAOCODE_MCP_TOKEN_SERVER",
+    ]);
+    expect(env).toEqual({
+      BAOCODE_MCP_TOKEN_PLUGIN_BDOP_DB: "t1",
+      BAOCODE_MCP_TOKEN_PLUGIN_BDOP_DB_2: "t2",
+      BAOCODE_MCP_TOKEN_SERVER: "t4",
+    });
+  });
+
+  test("startLocalMcpEndpoint validates auth/path, handles JSON-RPC statuses, and closes idempotently", async () => {
+    const endpoint = startLocalMcpEndpoint("plugin:foo:bar", async (msg) => {
+      if (msg.method === "boom") throw new Error("handler exploded");
+      if (msg.method === "notify" || msg.method === "null-reply") return null;
+      return { jsonrpc: "2.0", id: msg.id, result: { echo: msg.method } };
+    });
+
+    try {
+      expect(endpoint.type).toBe("http");
+      expect(endpoint.name).toBe("plugin:foo:bar");
+      const parsed = new URL(endpoint.url);
+      expect(parsed.hostname).toBe("127.0.0.1");
+      expect(parsed.pathname).toMatch(/^\/mcp\/[0-9a-f]{48}\/plugin%3Afoo%3Abar$/);
+      const token = extractBearerToken(endpoint.headers)!;
+      expect(token).toMatch(/^[0-9a-f]{48}$/);
+
+      // Auth/path mismatch -> 404
+      expect((await fetch(endpoint.url, { method: "POST", body: "{}" })).status).toBe(404);
+      expect(
+        (await fetch(endpoint.url, {
+          method: "POST",
+          headers: { Authorization: "Bearer wrong" },
+          body: "{}",
+        })).status,
+      ).toBe(404);
+      expect(
+        (await fetch(`http://127.0.0.1:${parsed.port}/mcp/${token}/other`, {
+          method: "POST",
+          headers: endpoint.headers,
+          body: "{}",
+        })).status,
+      ).toBe(404);
+
+      // Method handling
+      expect((await fetch(endpoint.url, { method: "GET", headers: endpoint.headers })).status).toBe(405);
+      expect((await fetch(endpoint.url, { method: "DELETE", headers: endpoint.headers })).status).toBe(200);
+
+      // Bad JSON / empty batch / primitive -> 400
+      expect(
+        (await fetch(endpoint.url, { method: "POST", headers: endpoint.headers, body: "{bad" })).status,
+      ).toBe(400);
+      expect(
+        (await fetch(endpoint.url, { method: "POST", headers: endpoint.headers, body: "[]" })).status,
+      ).toBe(400);
+      expect(
+        (await fetch(endpoint.url, { method: "POST", headers: endpoint.headers, body: '"str"' })).status,
+      ).toBe(400);
+
+      // Valid request -> 200 JSON
+      const ok = await fetch(endpoint.url, {
+        method: "POST",
+        headers: endpoint.headers,
+        body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/list" }),
+      });
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toEqual({ jsonrpc: "2.0", id: 7, result: { echo: "tools/list" } });
+
+      // Notification and null handler reply -> 202
+      expect(
+        (await fetch(endpoint.url, {
+          method: "POST",
+          headers: endpoint.headers,
+          body: JSON.stringify({ jsonrpc: "2.0", method: "notify" }),
+        })).status,
+      ).toBe(202);
+      expect(
+        (await fetch(endpoint.url, {
+          method: "POST",
+          headers: endpoint.headers,
+          body: JSON.stringify({ jsonrpc: "2.0", id: 8, method: "null-reply" }),
+        })).status,
+      ).toBe(202);
+
+      // Thrown handler error -> 500 JSON-RPC error
+      const fail = await fetch(endpoint.url, {
+        method: "POST",
+        headers: endpoint.headers,
+        body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "boom" }),
+      });
+      expect(fail.status).toBe(500);
+      expect(await fail.json()).toEqual({
+        jsonrpc: "2.0",
+        id: 9,
+        error: { code: -32603, message: "handler exploded" },
+      });
+
+      // Batch JSON-RPC
+      const batch = await fetch(endpoint.url, {
+        method: "POST",
+        headers: endpoint.headers,
+        body: JSON.stringify([
+          { jsonrpc: "2.0", method: "notify" },
+          { jsonrpc: "2.0", id: 10, method: "ping" },
+        ]),
+      });
+      expect(batch.status).toBe(200);
+      expect(await batch.json()).toEqual([{ jsonrpc: "2.0", id: 10, result: { echo: "ping" } }]);
+    } finally {
+      await endpoint.close();
+      await endpoint.close();
+    }
+
+    await expect(fetch(endpoint.url, { method: "POST", headers: endpoint.headers, body: "{}" })).rejects.toThrow();
+  });
+
+  test("resolveSessionMcpServers merges host mcpServers with bridged sdkServers and closes only spawned endpoints", async () => {
+    const calls: Array<{ server: string; message: Record<string, unknown>; instanceId?: string }> = [];
+    const host = {
+      async mcpCall(server: string, message: Record<string, unknown>, instanceId?: string) {
+        calls.push({ server, message, instanceId });
+        return { jsonrpc: "2.0", id: message.id, result: { server } };
+      },
+    } as unknown as KernelHostContext;
+
+    const resolved = resolveSessionMcpServers({
+      instanceId: "inst-42",
+      mcpServers: [
+        {
+          name: "already-hosted",
+          type: "http",
+          url: "http://127.0.0.1:19999/mcp/x",
+          headers: { Authorization: "Bearer ext" },
+        },
+      ],
+      sdkServers: ["already-hosted", "baocode", "baocode", "extra:srv"],
+      host,
+    });
+
+    try {
+      expect(resolved.servers.map((s) => s.name)).toEqual([
+        "already-hosted",
+        "baocode",
+        "extra:srv",
+      ]);
+      expect(resolved.servers[0].url).toBe("http://127.0.0.1:19999/mcp/x");
+
+      const baocode = resolved.servers[1];
+      const res = await fetch(baocode.url, {
+        method: "POST",
+        headers: baocode.headers,
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ jsonrpc: "2.0", id: 1, result: { server: "baocode" } });
+      expect(calls).toEqual([
+        { server: "baocode", message: { jsonrpc: "2.0", id: 1, method: "tools/list" }, instanceId: "inst-42" },
+      ]);
+    } finally {
+      await resolved.close();
+      await resolved.close();
+    }
+
+    await expect(fetch(resolved.servers[1].url, { method: "POST", headers: resolved.servers[1].headers, body: "{}" })).rejects.toThrow();
+
+    // When host.mcpCall is missing, sdkServers are skipped safely.
+    const noCall = resolveSessionMcpServers({
+      instanceId: "inst-43",
+      mcpServers: [],
+      sdkServers: ["baocode"],
+      host: {} as unknown as KernelHostContext,
+    });
+    expect(noCall.servers).toEqual([]);
+    await noCall.close();
+  });
+});
+
+import {
+  AccountBalancer,
+  buildBalanceOptions,
+  defaultAccountUsedFraction,
+  isAccountAvailable,
+  type PluginAccountInfo,
+} from "../src/index.ts";
+
+describe("@baocode/kernel-sdk AccountBalancer", () => {
+  const mkAccount = (
+    id: string,
+    opts: Partial<PluginAccountInfo> = {},
+  ): PluginAccountInfo => ({
+    id,
+    label: id,
+    enabled: true,
+    ...opts,
+  });
+
+  test("buildBalanceOptions merges built-in declarative and custom strategies", () => {
+    const opts = buildBalanceOptions({
+      strategies: ["manual", "fill-first", "round-robin", "most-remaining"],
+      customStrategies: [
+        {
+          id: "workspace-first",
+          label: { en: "Workspace first", zh: "工作号优先" },
+          description: { en: "Prefer team seats", zh: "优先用团队席位" },
+        },
+        // Duplicate id ignored
+        { id: "manual", label: "Dup" },
+      ],
+    });
+    expect(opts.map((o) => o.id)).toEqual([
+      "manual",
+      "fill-first",
+      "round-robin",
+      "most-remaining",
+      "workspace-first",
+    ]);
+    expect(opts[4]?.custom).toBe(true);
+    expect(buildBalanceOptions(undefined).map((o) => o.id)).toEqual(["manual"]);
+  });
+
+  test("supports manual, fill-first, round-robin (sticky), most-remaining, and custom resolvers", () => {
+    const now = 1_700_000_000_000;
+    const accounts: PluginAccountInfo[] = [
+      mkAccount("a1", {
+        active: true,
+        quotaGroups: [
+          {
+            name: "Gemini",
+            buckets: [{ id: "5h", window: "5h", name: "5h", remainingFraction: 0.3 }],
+          },
+        ],
+      }),
+      mkAccount("a2", {
+        quotaGroups: [
+          {
+            name: "Gemini",
+            buckets: [{ id: "5h", window: "5h", name: "5h", remainingFraction: 0.9 }],
+          },
+        ],
+      }),
+      mkAccount("a3", { enabled: false }),
+      mkAccount("a4", { limitedUntil: now + 60_000 }),
+    ];
+
+    expect(isAccountAvailable(accounts[0]!, now)).toBe(true);
+    expect(isAccountAvailable(accounts[2]!, now)).toBe(false);
+    expect(isAccountAvailable(accounts[3]!, now)).toBe(false);
+    expect(defaultAccountUsedFraction(accounts[0]!, now)).toBeCloseTo(0.7, 5);
+    expect(defaultAccountUsedFraction(accounts[1]!, now)).toBeCloseTo(0.1, 5);
+
+    const balancer = new AccountBalancer();
+
+    // manual honors activeAccountId
+    expect(
+      balancer.pick({ accounts, strategy: "manual", activeAccountId: "a1", nowMs: now }).accountId,
+    ).toBe("a1");
+
+    // fill-first picks first enabled available account
+    expect(
+      balancer.pick({ accounts, strategy: "fill-first", activeAccountId: "a2", nowMs: now }).accountId,
+    ).toBe("a1");
+    expect(
+      balancer.pick({
+        accounts,
+        strategy: "fill-first",
+        exclude: ["a1"],
+        nowMs: now,
+      }).accountId,
+    ).toBe("a2");
+
+    // most-remaining picks highest remaining (lowest used) and keeps session sticky
+    expect(
+      balancer.pick({ accounts, strategy: "most-remaining", sessionId: "s1", nowMs: now }).accountId,
+    ).toBe("a2");
+    expect(
+      balancer.pick({ accounts, strategy: "most-remaining", sessionId: "s1", nowMs: now }),
+    ).toEqual({ accountId: "a2", strategy: "most-remaining", reason: "sticky" });
+
+    // round-robin rotates across distinct sessions and stays sticky per session
+    balancer.reset();
+    expect(
+      balancer.pick({ accounts, strategy: "round-robin", sessionId: "r1", nowMs: now }).accountId,
+    ).toBe("a1");
+    expect(
+      balancer.pick({ accounts, strategy: "round-robin", sessionId: "r2", nowMs: now }).accountId,
+    ).toBe("a2");
+    expect(
+      balancer.pick({ accounts, strategy: "round-robin", sessionId: "r1", nowMs: now }).accountId,
+    ).toBe("a1");
+
+    // forgetAccount breaks stickiness
+    balancer.forgetAccount("a1");
+    expect(
+      balancer.peek({ accounts, strategy: "round-robin", sessionId: "r1", nowMs: now }).accountId,
+    ).toBe("a1");
+
+    // custom resolver takes precedence for registered strategy id
+    balancer.registerStrategy("always-last", ({ available }) => ({
+      accountId: available[available.length - 1]?.id ?? null,
+      reason: "custom-last",
+    }));
+    expect(
+      balancer.pick({ accounts, strategy: "always-last", nowMs: now }),
+    ).toEqual({
+      accountId: "a2",
+      strategy: "always-last",
+      reason: "custom-last",
+    });
   });
 });

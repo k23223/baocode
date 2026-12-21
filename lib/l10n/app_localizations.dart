@@ -7198,6 +7198,60 @@ abstract class AppLocalizations {
   /// **'Refresh'**
   String get commonRefresh;
 
+  /// No description provided for @scmRefreshCurrentRepository.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh Current Repository Status'**
+  String get scmRefreshCurrentRepository;
+
+  /// No description provided for @scmRescanProjectRepositories.
+  ///
+  /// In en, this message translates to:
+  /// **'Rescan Project Repositories'**
+  String get scmRescanProjectRepositories;
+
+  /// No description provided for @scmRescanningProjectRepositories.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning project repositories…'**
+  String get scmRescanningProjectRepositories;
+
+  /// No description provided for @scmRescanProjectRepositoriesTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Find Git repositories in the open project folders and update the repository list.'**
+  String get scmRescanProjectRepositoriesTooltip;
+
+  /// No description provided for @scmRescanRepositoriesFound.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Found 1 new repository.} other{Found {count} new repositories.}}'**
+  String scmRescanRepositoriesFound(int count);
+
+  /// No description provided for @scmRescanRepositoriesUpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Repository list is up to date.'**
+  String get scmRescanRepositoriesUpToDate;
+
+  /// No description provided for @scmRescanRepositoriesUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Repository list updated.'**
+  String get scmRescanRepositoriesUpdated;
+
+  /// No description provided for @scmRescanRepositoriesNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No Git repositories found.'**
+  String get scmRescanRepositoriesNone;
+
+  /// No description provided for @scmRescanRepositoriesFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not rescan project repositories: {error}'**
+  String scmRescanRepositoriesFailed(String error);
+
   /// No description provided for @commonMoreActions.
   ///
   /// In en, this message translates to:
@@ -25431,6 +25485,54 @@ abstract class AppLocalizations {
   /// **'Quota'**
   String get pluginsCapQuota;
 
+  /// No description provided for @pluginsCapAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Multi-account'**
+  String get pluginsCapAccounts;
+
+  /// No description provided for @pluginsAccountUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Use'**
+  String get pluginsAccountUse;
+
+  /// No description provided for @pluginsAccountActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get pluginsAccountActive;
+
+  /// No description provided for @pluginsAccountRenameTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename account'**
+  String get pluginsAccountRenameTitle;
+
+  /// No description provided for @pluginsAccountRenamePlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'Account label'**
+  String get pluginsAccountRenamePlaceholder;
+
+  /// No description provided for @pluginsAccountMoveUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get pluginsAccountMoveUp;
+
+  /// No description provided for @pluginsAccountMoveDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get pluginsAccountMoveDown;
+
+  /// No description provided for @pluginsAccountRemoveConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove account \"{label}\"? Its stored credentials in BaoCode will be deleted.'**
+  String pluginsAccountRemoveConfirm(String label);
+
   /// No description provided for @pluginsCapAuxiliary.
   ///
   /// In en, this message translates to:
@@ -25628,6 +25730,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sessions'**
   String get pluginsCapCatalog;
+
+  /// No description provided for @pluginsFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get pluginsFilterAll;
+
+  /// No description provided for @pluginsFilterEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get pluginsFilterEnabled;
+
+  /// No description provided for @pluginsFilterAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get pluginsFilterAvailable;
+
+  /// No description provided for @pluginsSectionEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get pluginsSectionEnabled;
+
+  /// No description provided for @pluginsEmptyEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'No plugins enabled yet.'**
+  String get pluginsEmptyEnabled;
+
+  /// No description provided for @pluginsClearSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get pluginsClearSearch;
+
+  /// No description provided for @pluginsCliPrerequisites.
+  ///
+  /// In en, this message translates to:
+  /// **'Prerequisites'**
+  String get pluginsCliPrerequisites;
+
+  /// No description provided for @pluginsCliToolHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Command-line tool'**
+  String get pluginsCliToolHeading;
+
+  /// No description provided for @pluginsCliMissingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{binary} not found'**
+  String pluginsCliMissingTitle(String binary);
+
+  /// No description provided for @pluginsCliRecheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Recheck'**
+  String get pluginsCliRecheck;
+
+  /// No description provided for @pluginsCliSetupGuide.
+  ///
+  /// In en, this message translates to:
+  /// **'Install & sign-in guide'**
+  String get pluginsCliSetupGuide;
+
+  /// No description provided for @pluginsAdvancedHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced options'**
+  String get pluginsAdvancedHeading;
+
+  /// No description provided for @pluginsAdvancedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 option} other{{count} options}}'**
+  String pluginsAdvancedCount(int count);
+
+  /// No description provided for @pluginsMoreInfoHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'More info'**
+  String get pluginsMoreInfoHeading;
+
+  /// No description provided for @pluginsInfoVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Version'**
+  String get pluginsInfoVersion;
+
+  /// No description provided for @pluginsInfoSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Source'**
+  String get pluginsInfoSource;
+
+  /// No description provided for @pluginsInfoHomepage.
+  ///
+  /// In en, this message translates to:
+  /// **'Homepage'**
+  String get pluginsInfoHomepage;
+
+  /// No description provided for @pluginsDefaultPathHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Defaults to searching PATH'**
+  String get pluginsDefaultPathHint;
+
+  /// No description provided for @pluginsInstallSemantic.
+  ///
+  /// In en, this message translates to:
+  /// **'Install {name}'**
+  String pluginsInstallSemantic(String name);
+
+  /// No description provided for @pluginsEnabledMissingCliToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled {name}, {binary} not found'**
+  String pluginsEnabledMissingCliToast(String name, String binary);
+
+  /// No description provided for @pluginsToastConfigure.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure'**
+  String get pluginsToastConfigure;
+
+  /// No description provided for @pluginsToastInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed {name}'**
+  String pluginsToastInstalled(String name);
+
+  /// No description provided for @pluginsToastUninstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Uninstalled {name}'**
+  String pluginsToastUninstalled(String name);
+
+  /// No description provided for @pluginsSandboxDangerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Allows reading or writing outside the workspace and running commands without restrictions.'**
+  String get pluginsSandboxDangerHint;
+
+  /// No description provided for @customizeSearchKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Search {kind}…'**
+  String customizeSearchKind(String kind);
+
+  /// No description provided for @customizeSaveIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Save in'**
+  String get customizeSaveIn;
+
+  /// No description provided for @customizeReadOnlyShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Read only'**
+  String get customizeReadOnlyShort;
+
+  /// No description provided for @mcpConnectionHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection'**
+  String get mcpConnectionHeading;
+
+  /// No description provided for @mcpToolsHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Tools'**
+  String get mcpToolsHeading;
+
+  /// No description provided for @stashResetFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get stashResetFilters;
+
+  /// No description provided for @stashListHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{modifier}-click to select multiple · Click status to mark done · Drag to reference'**
+  String stashListHint(String modifier);
 }
 
 class _AppLocalizationsDelegate

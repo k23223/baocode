@@ -7,14 +7,15 @@ export {
   AcpClient,
   AcpError,
 } from "./client.ts";
+export { formatForeignBriefReminder } from "@baocode/kernel-sdk";
 export {
   createAcpKernel,
   formatAcpMcpServers,
-  formatForeignBriefReminder,
 } from "./bridge.ts";
 export type {
   AcpClientOptions,
   AcpKernelOptions,
+  AcpLaunchPurpose,
   AcpLaunchSpec,
   AcpPermissionOption,
   AcpPermissionOptionKind,

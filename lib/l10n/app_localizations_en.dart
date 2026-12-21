@@ -4379,6 +4379,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commonRefresh => 'Refresh';
 
   @override
+  String get scmRefreshCurrentRepository => 'Refresh Current Repository Status';
+
+  @override
+  String get scmRescanProjectRepositories => 'Rescan Project Repositories';
+
+  @override
+  String get scmRescanningProjectRepositories =>
+      'Scanning project repositories…';
+
+  @override
+  String get scmRescanProjectRepositoriesTooltip =>
+      'Find Git repositories in the open project folders and update the repository list.';
+
+  @override
+  String scmRescanRepositoriesFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Found $count new repositories.',
+      one: 'Found 1 new repository.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get scmRescanRepositoriesUpToDate => 'Repository list is up to date.';
+
+  @override
+  String get scmRescanRepositoriesUpdated => 'Repository list updated.';
+
+  @override
+  String get scmRescanRepositoriesNone => 'No Git repositories found.';
+
+  @override
+  String scmRescanRepositoriesFailed(String error) {
+    return 'Could not rescan project repositories: $error';
+  }
+
+  @override
   String get commonMoreActions => 'More Actions...';
 
   @override
@@ -15653,6 +15692,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pluginsCapQuota => 'Quota';
 
   @override
+  String get pluginsCapAccounts => 'Multi-account';
+
+  @override
+  String get pluginsAccountUse => 'Use';
+
+  @override
+  String get pluginsAccountActive => 'Active';
+
+  @override
+  String get pluginsAccountRenameTitle => 'Rename account';
+
+  @override
+  String get pluginsAccountRenamePlaceholder => 'Account label';
+
+  @override
+  String get pluginsAccountMoveUp => 'Move up';
+
+  @override
+  String get pluginsAccountMoveDown => 'Move down';
+
+  @override
+  String pluginsAccountRemoveConfirm(String label) {
+    return 'Remove account \"$label\"? Its stored credentials in BaoCode will be deleted.';
+  }
+
+  @override
   String get pluginsCapAuxiliary => 'Auxiliary prompts';
 
   @override
@@ -15750,4 +15815,120 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pluginsCapCatalog => 'Sessions';
+
+  @override
+  String get pluginsFilterAll => 'All';
+
+  @override
+  String get pluginsFilterEnabled => 'Enabled';
+
+  @override
+  String get pluginsFilterAvailable => 'Available';
+
+  @override
+  String get pluginsSectionEnabled => 'Enabled';
+
+  @override
+  String get pluginsEmptyEnabled => 'No plugins enabled yet.';
+
+  @override
+  String get pluginsClearSearch => 'Clear search';
+
+  @override
+  String get pluginsCliPrerequisites => 'Prerequisites';
+
+  @override
+  String get pluginsCliToolHeading => 'Command-line tool';
+
+  @override
+  String pluginsCliMissingTitle(String binary) {
+    return '$binary not found';
+  }
+
+  @override
+  String get pluginsCliRecheck => 'Recheck';
+
+  @override
+  String get pluginsCliSetupGuide => 'Install & sign-in guide';
+
+  @override
+  String get pluginsAdvancedHeading => 'Advanced options';
+
+  @override
+  String pluginsAdvancedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count options',
+      one: '1 option',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pluginsMoreInfoHeading => 'More info';
+
+  @override
+  String get pluginsInfoVersion => 'Version';
+
+  @override
+  String get pluginsInfoSource => 'Source';
+
+  @override
+  String get pluginsInfoHomepage => 'Homepage';
+
+  @override
+  String get pluginsDefaultPathHint => 'Defaults to searching PATH';
+
+  @override
+  String pluginsInstallSemantic(String name) {
+    return 'Install $name';
+  }
+
+  @override
+  String pluginsEnabledMissingCliToast(String name, String binary) {
+    return 'Enabled $name, $binary not found';
+  }
+
+  @override
+  String get pluginsToastConfigure => 'Configure';
+
+  @override
+  String pluginsToastInstalled(String name) {
+    return 'Installed $name';
+  }
+
+  @override
+  String pluginsToastUninstalled(String name) {
+    return 'Uninstalled $name';
+  }
+
+  @override
+  String get pluginsSandboxDangerHint =>
+      'Allows reading or writing outside the workspace and running commands without restrictions.';
+
+  @override
+  String customizeSearchKind(String kind) {
+    return 'Search $kind…';
+  }
+
+  @override
+  String get customizeSaveIn => 'Save in';
+
+  @override
+  String get customizeReadOnlyShort => 'Read only';
+
+  @override
+  String get mcpConnectionHeading => 'Connection';
+
+  @override
+  String get mcpToolsHeading => 'Tools';
+
+  @override
+  String get stashResetFilters => 'Reset';
+
+  @override
+  String stashListHint(String modifier) {
+    return '$modifier-click to select multiple · Click status to mark done · Drag to reference';
+  }
 }

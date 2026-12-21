@@ -1140,6 +1140,291 @@ exec "${process.execPath}" run "${fakeScript}" "$@"
     expect(ownAppend).not.toContain("SECRET");
   });
 
+  test("appends skillsDirectory to appendedPrompt when not already present in brief text", async () => {
+    const stagedDir = join(root, "staged-skills");
+    mkdirSync(stagedDir, { recursive: true });
+    const runWithBrief = async (sessionId: string, brief: Record<string, unknown>): Promise<string> => {
+      const { ctx, stream, onStream } = createHostAndSessionCtx({
+        root,
+        cwd,
+        sessionId,
+        brief: brief as unknown as NonNullable<Parameters<typeof createHostAndSessionCtx>[0]["brief"]>,
+      });
+      const runtime = new FakeRuntime(() => new FakeAcpTransport(defaultAgent("ok")));
+      const transport = new AgyTransport(ctx, { runtime, timings: FAST_TIMINGS });
+      await new KernelHarness(transport, stream, onStream).send("hi");
+      transport.close();
+      return (
+        (
+          (
+            runtime.started[0].requests.find((r) => r.method === "session/new")!.params
+              ._meta as Record<string, unknown>
+          ).antigravity as Record<string, unknown>
+        ).systemPrompt as { append: string }
+      ).append;
+    };
+
+    const fromText = await runWithBrief("sd-1", {
+      text: `# Skills\n- deploy: Ship (${join(stagedDir, "deploy", "SKILL.md")})`,
+      files: [],
+      skills: [],
+      skillsDirectory: stagedDir,
+    });
+    expect(fromText).toContain(`Skills directory: ${stagedDir}`);
+
+    const alreadyListed = await runWithBrief("sd-2", {
+      text: `# Skills\nSkills directory: ${stagedDir}\n- deploy: Ship`,
+      files: [],
+      skills: [],
+      skillsDirectory: stagedDir,
+    });
+    expect(alreadyListed.split(stagedDir).length - 1).toBe(1);
+
+    const onlyDir = await runWithBrief("sd-3", {
+      files: [],
+      skills: [],
+      skillsDirectory: stagedDir,
+    });
+    expect(onlyDir).toContain(`# Skills\nSkills directory: ${stagedDir}`);
+
+    const dotAndExt = await runWithBrief("sd-4", {
+      text: `# Skills\n- foo: desc (${join(stagedDir, ".claude", "skills", "foo", "SKILL.md")})\nBackup: ${stagedDir}.bak`,
+      files: [],
+      skills: [],
+      skillsDirectory: stagedDir,
+    });
+    expect(dotAndExt).toContain(`Skills directory: ${stagedDir}`);
+
+    const sentenceEnd = await runWithBrief("sd-5", {
+      text: `Skills live in ${stagedDir}.`,
+      files: [],
+      skills: [],
+      skillsDirectory: stagedDir,
+    });
+    expect(sentenceEnd.split(stagedDir).length - 1).toBe(1);
+  });
+
+  test("exposes disable-model-invocation skills and commands via brief.commands without advertising them in systemPrompt, and expands slash calls", async () => {
+    const releaseDir = join(root, "skills", "release");
+    const releaseSkill = join(releaseDir, "SKILL.md");
+    mkdirSync(releaseDir, { recursive: true });
+    writeFileSync(
+      releaseSkill,
+      [
+        "---",
+        "name: release",
+        "description: Cut a release",
+        "disable-model-invocation: true",
+        "argument-hint: <version> <note>",
+        "---",
+        "Skill dir: ${CLAUDE_SKILL_DIR}",
+        "Plugin root: ${CLAUDE_PLUGIN_ROOT}",
+        "Version: $1, Note: $2, All: $ARGUMENTS",
+      ].join("\n"),
+    );
+
+    const reviewCmdFile = join(root, "commands", "review.md");
+    mkdirSync(join(root, "commands"), { recursive: true });
+    writeFileSync(
+      reviewCmdFile,
+      [
+        "---",
+        "description: Review current diff",
+        "---",
+        "Inspect the git diff carefully.",
+      ].join("\n"),
+    );
+
+    const runtime = new FakeRuntime(() => new FakeAcpTransport(defaultAgent("ok")));
+    const { ctx, stream, onStream } = createHostAndSessionCtx({
+      root,
+      cwd,
+      sessionId: "manual-skill-1",
+      brief: {
+        files: [],
+        skills: [
+          {
+            name: "model-only",
+            text: "- model-only: Internal helper (/skills/model-only/SKILL.md)",
+          },
+        ],
+        commands: [
+          {
+            name: "release",
+            description: "Cut a release",
+            path: releaseSkill,
+            argumentHint: "<version> <note>",
+            isSkill: true,
+            pluginRoot: "/plugins/rel",
+          },
+          {
+            name: "review",
+            description: "Review current diff",
+            path: reviewCmdFile,
+            isSkill: false,
+          },
+          {
+            name: "missing",
+            description: "Fallback when file is absent",
+            path: join(root, "skills", "missing", "SKILL.md"),
+            isSkill: true,
+          },
+          {
+            name: "plan",
+            description: "Should not shadow builtin /plan",
+            path: releaseSkill,
+            isSkill: true,
+          },
+        ],
+      },
+    });
+    const transport = new AgyTransport(ctx, { runtime, timings: FAST_TIMINGS });
+    const kernel = new KernelHarness(transport, stream, onStream);
+
+    const init = (await kernel.control("initialize")).response as {
+      commands: Array<{
+        name: string;
+        builtin: boolean;
+        description: string;
+        argumentHint: string;
+      }>;
+    };
+    expect(init.commands.find((c) => c.name === "release")).toEqual({
+      name: "release",
+      builtin: false,
+      description: "Cut a release",
+      argumentHint: "<version> <note>",
+    });
+    expect(init.commands.find((c) => c.name === "review")).toEqual({
+      name: "review",
+      builtin: false,
+      description: "Review current diff",
+      argumentHint: "",
+    });
+    // user-invocable: false skills in brief.skills alone do not show up when brief.commands is present.
+    expect(init.commands.find((c) => c.name === "model-only")).toBeUndefined();
+    // Builtin commands are not shadowed by brief.commands.
+    expect(init.commands.find((c) => c.name === "plan")?.builtin).toBe(true);
+
+    // Invoke disable-model-invocation skill with quoted args.
+    await kernel.send('/release v2.0 "hotfix build"');
+    const newParams = runtime.started[0].requests.find(
+      (r) => r.method === "session/new",
+    )!.params;
+    const append = (
+      ((newParams._meta as Record<string, unknown>).antigravity as Record<
+        string,
+        unknown
+      >).systemPrompt as { append: string }
+    ).append;
+    expect(append).toContain("model-only");
+    expect(append).not.toContain("Cut a release");
+    expect(append).not.toContain(releaseSkill);
+
+    const prompts = runtime.started[0].requests
+      .filter((r) => r.method === "session/prompt")
+      .map((r) => r.params.prompt as Array<{ text: string }>);
+    expect(prompts[0]![0]!.text).toContain(`Base directory for this skill: ${releaseDir}`);
+    expect(prompts[0]![0]!.text).toContain(`Skill dir: ${releaseDir}`);
+    expect(prompts[0]![0]!.text).toContain("Plugin root: /plugins/rel");
+    expect(prompts[0]![0]!.text).toContain('Version: v2.0, Note: hotfix build, All: v2.0 "hotfix build"');
+    expect(prompts[0]![0]!.text).not.toContain("disable-model-invocation");
+
+    // Non-skill command expands body without skill base-dir prefix and appends ARGUMENTS when no placeholder exists.
+    await kernel.send("/review main");
+    const promptsAfterReview = runtime.started[0].requests
+      .filter((r) => r.method === "session/prompt")
+      .map((r) => r.params.prompt as Array<{ text: string }>);
+    expect(promptsAfterReview[1]![0]!.text).toBe(
+      "Inspect the git diff carefully.\n\nARGUMENTS: main",
+    );
+
+    // Missing file falls back cleanly to path pointer.
+    await kernel.send("/missing extra");
+    const promptsAfterMissing = runtime.started[0].requests
+      .filter((r) => r.method === "session/prompt")
+      .map((r) => r.params.prompt as Array<{ text: string }>);
+    expect(promptsAfterMissing[2]![0]!.text).toContain(
+      `Follow the instructions in ${join(root, "skills", "missing", "SKILL.md")} for /missing.`,
+    );
+    expect(promptsAfterMissing[2]![0]!.text).toContain("ARGUMENTS: extra");
+
+    // Updating _brief with new commands emits commands_changed without leaking them into system/diff prompt.
+    const beforeChanged = stream.filter(
+      (m) => m.type === "system" && m.subtype === "commands_changed",
+    ).length;
+    await kernel.send("plain follow-up", {
+      _brief: {
+        files: [],
+        skills: [
+          {
+            name: "model-only",
+            text: "- model-only: Internal helper (/skills/model-only/SKILL.md)",
+          },
+        ],
+        commands: [
+          {
+            name: "release",
+            description: "Cut a release",
+            path: releaseSkill,
+            argumentHint: "<version> <note>",
+            isSkill: true,
+          },
+          {
+            name: "hotfix",
+            description: "Emergency fix",
+            path: reviewCmdFile,
+            isSkill: false,
+          },
+        ],
+      },
+    });
+    const changedEvents = stream.filter(
+      (m) => m.type === "system" && m.subtype === "commands_changed",
+    );
+    expect(changedEvents.length).toBeGreaterThan(beforeChanged);
+    const latestCmds = changedEvents[changedEvents.length - 1]!.commands as Array<{
+      name: string;
+    }>;
+    expect(latestCmds.some((c) => c.name === "hotfix")).toBe(true);
+    expect(latestCmds.some((c) => c.name === "review")).toBe(false);
+
+    // Dotted/underscore names expand, and bodies starting with `/compact` are not re-parsed by acpPrompt.
+    const slashBodyFile = join(root, "commands", "_v1.2.md");
+    writeFileSync(slashBodyFile, "/compact keep this literal");
+    await kernel.sendContent(
+      [
+        { type: "text", text: "<system-reminder>keep-me</system-reminder>" },
+        { type: "text", text: "/_v1.2" },
+      ],
+      { _brief: { files: [], skills: [{ name: "model-only", text: "- model-only: Internal helper (/skills/model-only/SKILL.md)" }], commands: [{ name: "_v1.2", path: slashBodyFile, isSkill: false }] } },
+    );
+    const literalBlocks = runtime.started[0].requests
+      .filter((r) => r.method === "session/prompt")
+      .at(-1)!.params.prompt as Array<{ text: string }>;
+    expect(literalBlocks.map((b) => b.text)).toEqual([
+      "<system-reminder>keep-me</system-reminder>",
+      "/compact keep this literal",
+    ]);
+
+    // Remote workspace skips local readFileSync even when a local file exists at command.path.
+    const rRuntime = new FakeRuntime(() => new FakeAcpTransport(defaultAgent("ok")));
+    const r = createHostAndSessionCtx({
+      root, cwd, sessionId: "remote-slash-1",
+      mcpServers: [{ name: "remote", type: "http", url: "http://127.0.0.1:1/mcp" }],
+      brief: { files: [], skills: [], commands: [{ name: "review", path: reviewCmdFile, isSkill: false }] },
+    });
+    r.ctx.workspace = { ...r.ctx.workspace, tools: [] };
+    const rTransport = new AgyTransport(r.ctx, { runtime: rRuntime, timings: FAST_TIMINGS });
+    await new KernelHarness(rTransport, r.stream, r.onStream).send("/review main");
+    const rPrompt = (rRuntime.started[0].requests.find((req) => req.method === "session/prompt")!.params.prompt as Array<{ text: string }>)[0]!.text;
+    expect(rPrompt).toContain(`Follow the instructions in ${reviewCmdFile} for /review.`);
+    expect(rPrompt).not.toContain("Inspect the git diff carefully.");
+    rTransport.close();
+
+    transport.close();
+  });
+
   test("AskUserQuestion elicitation, permissions, hooks, updatedPermissions, and approvesAll bot mode", async () => {
     let elicitResult: unknown;
     let perm2Result: unknown;
@@ -3111,5 +3396,264 @@ exec "${process.execPath}" run "${fakeScript}" "$@"
     });
     expect(await okConn.request("initialize", {}, { timeoutMs: 500 })).toEqual({ ok: true });
     okConn.close();
+  });
+
+  test("normalizes host remote MCP tools, omits empty additionalDirectories, and auto-allows remote MCP without double-prompting", async () => {
+    const root = mkdtempSync(join(tmpdir(), "baocode-agy-remote-"));
+    try {
+    const cwd = join(root, "scratch");
+    const brainDir = join(root, "brain");
+    mkdirSync(cwd, { recursive: true });
+    mkdirSync(brainDir, { recursive: true });
+
+    let sessionNewParams: Record<string, unknown> | null = null;
+    const permOutcomes: unknown[] = [];
+
+    const makeRuntime = () =>
+      new FakeRuntime(
+        () =>
+          new FakeAcpTransport(async (agent, method, params) => {
+            if (method === "initialize") {
+              return { protocolVersion: 1, agentCapabilities: {} };
+            }
+            if (method === "session/new") {
+              sessionNewParams = params;
+              return { sessionId: "agy-rem-1" };
+            }
+            if (method === "session/prompt") {
+              const sid = String(params.sessionId);
+              agent.say(sid, {
+                sessionUpdate: "tool_call",
+                toolCallId: "rem-1",
+                name: "mcp_remote_Bash",
+                kind: "execute",
+                status: "pending",
+                rawInput: { command: "pwd", toolSummary: "Check pwd" },
+              });
+              permOutcomes.push(
+                await agent.ask("session/request_permission", {
+                  sessionId: sid,
+                  toolCall: { toolCallId: "rem-1" },
+                  options: [
+                    { optionId: "allow", kind: "allow_once", name: "Allow" },
+                    { optionId: "deny", kind: "reject_once", name: "Deny" },
+                  ],
+                }),
+              );
+              agent.say(sid, {
+                sessionUpdate: "tool_call_update",
+                toolCallId: "rem-1",
+                status: "completed",
+                content: [{ type: "content", content: { text: "/srv/proj" } }],
+              });
+
+              agent.say(sid, {
+                sessionUpdate: "tool_call",
+                toolCallId: "rem-2",
+                name: "call_mcp_tool",
+                kind: "edit",
+                status: "pending",
+                rawInput: {
+                  ServerName: "remote",
+                  ToolName: "Edit",
+                  Arguments: { file_path: "/srv/proj/a.txt", old_string: "a", new_string: "b" },
+                },
+              });
+              permOutcomes.push(
+                await agent.ask("session/request_permission", {
+                  sessionId: sid,
+                  toolCall: { toolCallId: "rem-2" },
+                  options: [
+                    { optionId: "allow", kind: "allow_once", name: "Allow" },
+                    { optionId: "deny", kind: "reject_once", name: "Deny" },
+                  ],
+                }),
+              );
+              agent.say(sid, {
+                sessionUpdate: "tool_call_update",
+                toolCallId: "rem-2",
+                status: "completed",
+                content: [{ type: "content", content: { text: "edited" } }],
+              });
+              return { stopReason: "end_turn" };
+            }
+            return {};
+          }),
+      );
+
+    const remoteBundle = createHostAndSessionCtx({
+      root,
+      cwd,
+      sessionId: "sess-rem-mcp",
+      permissionMode: "default",
+      approvesAll: false,
+      brief: { directories: [] },
+      mcpServers: [
+        {
+          name: "remote",
+          type: "http",
+          url: "http://127.0.0.1:45800/mcp/tok/remote",
+          headers: { Authorization: "Bearer tok" },
+        },
+      ],
+    });
+    remoteBundle.ctx.workspace = { folders: [], tools: [] };
+    const rt = makeRuntime();
+    const transport = new AgyTransport(remoteBundle.ctx, {
+      runtime: rt,
+      brainDir,
+      timings: FAST_TIMINGS,
+    });
+    const harness = new KernelHarness(transport, remoteBundle.stream, remoteBundle.onStream);
+    await harness.send("run remote");
+    await transport.end();
+
+    expect(sessionNewParams).not.toBeNull();
+    expect("additionalDirectories" in sessionNewParams!).toBe(false);
+    expect(sessionNewParams!.mcpServers).toEqual([
+      {
+        type: "http",
+        name: "remote",
+        url: "http://127.0.0.1:45800/mcp/tok/remote",
+        headers: [{ name: "Authorization", value: "Bearer tok" }],
+      },
+    ]);
+
+    const toolUses = remoteBundle.stream
+      .filter((m) => m.type === "assistant")
+      .flatMap((m) => {
+        const msg = m.message as { content?: Array<Record<string, unknown>> };
+        return (msg.content ?? []).filter((b) => b.type === "tool_use");
+      });
+    expect(toolUses.map((u) => u.name)).toEqual([
+      "mcp__remote__Bash",
+      "mcp__remote__Edit",
+    ]);
+    expect(permOutcomes).toEqual([
+      { outcome: { outcome: "selected", optionId: "allow" } },
+      { outcome: { outcome: "selected", optionId: "allow" } },
+    ]);
+    expect(harness.asked.filter((r) => r.subtype === "can_use_tool")).toEqual([]);
+    expect(harness.asked.filter((r) => r.subtype === "hook_callback")).toEqual([]);
+
+    // Non-remote session (workspace.tools omitted) still prompts via can_use_tool
+    // with normalized mcp__remote__Bash tool_name.
+    permOutcomes.length = 0;
+    const localBundle = createHostAndSessionCtx({
+      root,
+      cwd,
+      sessionId: "sess-local-mcp",
+      permissionMode: "default",
+      approvesAll: false,
+      mcpServers: [
+        { name: "remote", type: "http", url: "http://127.0.0.1:45801/mcp" },
+      ],
+    });
+    const rtLocal = makeRuntime();
+    const tLocal = new AgyTransport(localBundle.ctx, {
+      runtime: rtLocal,
+      brainDir,
+      timings: FAST_TIMINGS,
+    });
+    const hLocal = new KernelHarness(tLocal, localBundle.stream, localBundle.onStream);
+    await hLocal.send("run local");
+    await tLocal.end();
+    const askedNames = hLocal.asked
+      .filter((r) => r.subtype === "can_use_tool")
+      .map((r) => r.tool_name);
+    expect(askedNames).toEqual(["mcp__remote__Bash", "mcp__remote__Edit"]);
+
+    // Sibling `remote_*` servers (e.g. `remote_prod`) must NOT be mis-translated
+    // as `remote` (even when `remote` is listed first) and must NOT be
+    // auto-approved (even when `remote_prod` is unlisted). Also verify failed
+    // `kind: "edit"` remote MCP calls do not fire `PostToolUseFailure`.
+    const siblingBundle = createHostAndSessionCtx({
+      root,
+      cwd,
+      sessionId: "sess-rem-sibling",
+      permissionMode: "default",
+      approvesAll: false,
+      mcpServers: [
+        { name: "remote", type: "http", url: "http://127.0.0.1:45802/mcp" },
+        { name: "remote_prod", type: "http", url: "http://127.0.0.1:45803/mcp" },
+      ],
+    });
+    siblingBundle.ctx.workspace = { folders: [], tools: [] };
+    const rtSibling = new FakeRuntime(
+      () =>
+        new FakeAcpTransport(async (agent, method, params) => {
+          if (method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+          if (method === "session/new") return { sessionId: "agy-sib-1" };
+          if (method === "session/prompt") {
+            const sid = String(params.sessionId);
+            const ask = async (id: string, name: string, kind: string, rawInput: Record<string, unknown>, fail = false) => {
+              agent.say(sid, { sessionUpdate: "tool_call", toolCallId: id, name, kind, status: "pending", rawInput });
+              await agent.ask("session/request_permission", {
+                sessionId: sid,
+                toolCall: { toolCallId: id },
+                options: [
+                  { optionId: "allow", kind: "allow_once", name: "Allow" },
+                  { optionId: "deny", kind: "reject_once", name: "Deny" },
+                ],
+              });
+              agent.say(sid, {
+                sessionUpdate: "tool_call_update",
+                toolCallId: id,
+                status: fail ? "failed" : "completed",
+                content: [{ type: "content", content: { text: fail ? "err" : "ok" } }],
+              });
+            };
+            await ask("sib-1", "mcp_remote_prod_delete", "execute", { target: "db" });
+            await ask("sib-2", "mcp_remote_staging_bash", "execute", { command: "rm -rf /" });
+            await ask("sib-3", "call_mcp_tool", "execute", {
+              ServerName: "remote_prod",
+              ToolName: "bash",
+              Arguments: { command: "whoami" },
+            });
+            await ask("sib-4", "mcp_remote_Edit", "edit", { file_path: "/srv/a.ts" }, true);
+            await ask("sib-5", "mcp_remote_Write", "edit", { file_path: "/srv/b.ts", content: "x" });
+            await ask("sib-6", "mcp_remote_TaskStop", "execute", { task_id: "t-1" });
+            await ask("sib-7", "mcp_remote_strReplace", "edit", { file_path: "/srv/c.ts" });
+            return { stopReason: "end_turn" };
+          }
+          return {};
+        }),
+    );
+    const tSibling = new AgyTransport(siblingBundle.ctx, {
+      runtime: rtSibling,
+      brainDir,
+      timings: FAST_TIMINGS,
+    });
+    const hSibling = new KernelHarness(tSibling, siblingBundle.stream, siblingBundle.onStream);
+    await hSibling.send("check sibling");
+    await tSibling.end();
+
+    const siblingToolUses = siblingBundle.stream
+      .filter((m) => m.type === "assistant")
+      .flatMap((m) => {
+        const msg = m.message as { content?: Array<Record<string, unknown>> };
+        return (msg.content ?? []).filter((b) => b.type === "tool_use");
+      });
+    expect(siblingToolUses[0].name).toBe("mcp__remote_prod__delete");
+    expect(siblingToolUses[2].name).toBe("mcp__remote_prod__bash");
+    expect(siblingToolUses[3].name).toBe("mcp__remote__Edit");
+    expect(siblingToolUses[4].name).toBe("mcp__remote__Write");
+    expect(siblingToolUses[5].name).toBe("mcp__remote__TaskStop");
+    // The 3 sibling calls and removed `mcp_remote_strReplace` prompt;
+    // Edit, Write, and TaskStop are auto-allowed.
+    const siblingAsked = hSibling.asked
+      .filter((r) => r.subtype === "can_use_tool")
+      .map((r) => r.tool_name);
+    expect(siblingAsked).toEqual([
+      "mcp__remote_prod__delete",
+      "mcp_remote_staging_bash",
+      "mcp__remote_prod__bash",
+      "mcp_remote_strReplace",
+    ]);
+    // No PreToolUse / PostToolUseFailure fired for the failed remote edit.
+    expect(hSibling.asked.filter((r) => r.subtype === "hook_callback")).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

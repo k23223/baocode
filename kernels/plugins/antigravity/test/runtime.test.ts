@@ -63,6 +63,7 @@ import {
   maskEmail,
   parseAgyCredentialJson,
   parseMacOsKeychainMdat,
+  probeLocalAgyCredential,
   syncUserFileTokens,
   usesFileTokenStorage,
 } from "../src/credentials.ts";
@@ -301,6 +302,7 @@ describe("package.json manifest", () => {
       "swarm",
       "subagents",
       "quota",
+      "accounts",
       "auxiliary",
       "remote",
       "auth",
@@ -645,7 +647,8 @@ describe("credentials", () => {
     const env = { HOME: home, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" };
 
     expect(usesFileTokenStorage(env, false)).toBe(true);
-    expect(usesFileTokenStorage(env, true)).toBe(false);
+    expect(usesFileTokenStorage(env, true)).toBe(true);
+    expect(usesFileTokenStorage({ USERPROFILE: home, SSH_CONNECTION: "1" }, true)).toBe(false);
     expect(usesFileTokenStorage({ HOME: home, SSH_CONNECTION: "1" }, false)).toBe(true);
 
     // Fallback to jetski-standalone-oauth-token when primary is missing
@@ -753,14 +756,37 @@ describe("cli", () => {
     const out = [
       "gemini-3-flash-high\tGemini 3 Flash (High)",
       "gemini-3-flash-low\tGemini 3 Flash (Low)",
+      "gemini-4-neon-xhigh\tGemini Neon (XHigh)",
+      "gemini-4-neon-high\tGemini Neon (High)",
+      "gemini-4-neon-medium\tGemini Neon (Medium)",
+      "gemini-4-neon-low\tGemini Neon (Low)",
+      "gemini-pro-orchestrator-neon\tOrchestrator (Neon)",
+      "gemini-pro-orchestrator\tOrchestrator (Carbon)",
       "claude-sonnet-4\tClaude Sonnet 4",
       "solo-high\tSolo High",
+      "lone-xhigh\tLone XHigh",
     ].join("\n");
     const models = parseAgyModels(out);
     expect(models).toEqual([
       { id: "gemini-3-flash", label: "Gemini 3 Flash", efforts: ["low", "high"] },
+      {
+        id: "gemini-4-neon",
+        label: "Gemini Neon",
+        efforts: ["low", "medium", "high", "xhigh"],
+      },
+      {
+        id: "gemini-pro-orchestrator-neon",
+        label: "Orchestrator (Neon)",
+        efforts: [],
+      },
+      {
+        id: "gemini-pro-orchestrator",
+        label: "Orchestrator (Carbon)",
+        efforts: [],
+      },
       { id: "claude-sonnet-4", label: "Claude Sonnet 4", efforts: [] },
       { id: "solo-high", label: "Solo High", efforts: [] },
+      { id: "lone-xhigh", label: "Lone XHigh", efforts: [] },
     ]);
 
     expect(
@@ -781,11 +807,45 @@ describe("cli", () => {
     const raw = JSON.parse(readFileSync(cache.filePath, "utf8")) as Record<string, unknown>;
     expect(raw.version).toBe(1);
     expect(raw.account).toBe("last@example.com");
-    expect((raw.models as Array<Record<string, unknown>>)[1]).toEqual({
+    expect((raw.models as Array<Record<string, unknown>>)[4]).toEqual({
       id: "claude-sonnet-4",
       label: "Claude Sonnet 4",
     });
     expect(cache.readSync()).toEqual({ models, account: "last@example.com" });
+
+    // Legacy cache written before xhigh was collapsed should merge on read.
+    writeFileSync(
+      cache.filePath,
+      JSON.stringify({
+        version: 1,
+        models: [
+          {
+            id: "gemini-4-neon",
+            label: "Gemini Neon",
+            efforts: ["low", "medium", "high"],
+          },
+          { id: "gemini-4-neon-xhigh", label: "Gemini Neon (XHigh)" },
+          { id: "gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)" },
+        ],
+        account: "last@example.com",
+      }),
+      "utf8",
+    );
+    expect(cache.readSync()).toEqual({
+      models: [
+        {
+          id: "gemini-4-neon",
+          label: "Gemini Neon",
+          efforts: ["low", "medium", "high", "xhigh"],
+        },
+        {
+          id: "gemini-pro-orchestrator-neon",
+          label: "Orchestrator (Neon)",
+          efforts: [],
+        },
+      ],
+      account: "last@example.com",
+    });
     await cache.clear();
     expect(cache.readSync()).toBeNull();
   });
@@ -827,7 +887,7 @@ if [ "$1" = "models" ]; then
   printf "gemini-2.5-pro\\tGemini 2.5 Pro\\n"
   exit 0
 fi
-if [ "$1" = "--print" ] && [ "$2" = "/usage" ]; then
+if [ "$1" = "usage" ] && [ "$2" = "--json" ]; then
   echo "Starting..."
   echo '{"status":"OK","command":{"data":{"groups":[{"name":"Gemini Models","description":"Includes: Gemini 2.5 Pro","buckets":[{"id":"b2","window":"weekly","name":"Weekly","remaining_fraction":0.75,"reset_time":"2026-12-25T00:00:00Z"},{"id":"b1","window":"5h","name":"5h","remaining_fraction":0.25,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}'
   exit 0
@@ -882,7 +942,7 @@ exit 1
       parseAgyUsageOutput(JSON.stringify({ status: "ERROR", error: "Authentication required" })),
     ).toThrow(AgyUnavailable);
 
-    // runAgyModels retries with plain `['models']` if `--log-file` is unsupported
+    // runAgyModels and runAgyQuota retry without `--log-file` if unsupported
     const noLogBin = path.join(dir, "fake-agy-nolog");
     writeExecutable(
       noLogBin,
@@ -893,6 +953,10 @@ if [ "$1" = "--log-file" ]; then
 fi
 if [ "$1" = "models" ]; then
   printf "gemini-2.5-flash\\tGemini 2.5 Flash\\n"
+  exit 0
+fi
+if [ "$1" = "usage" ] && [ "$2" = "--json" ]; then
+  echo '{"status":"OK","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"b1","window":"5h","name":"5h","remaining_fraction":0.5}]}]}}}'
   exit 0
 fi
 exit 1
@@ -907,6 +971,166 @@ exit 1
       models: [{ id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", efforts: [] }],
       account: null,
     });
+    const fallbackQuota = await runAgyQuota({
+      executable: noLogBin,
+      environment: env,
+      geminiDir,
+    });
+    expect(fallbackQuota.groups[0]!.buckets[0]!.remainingFraction).toBe(0.5);
+  });
+
+  test("withAgyGeminiHome and probeLocalAgyCredential follow usesFileTokenStorage", async () => {
+    const dir = makeTempDir();
+    const geminiDir = path.join(dir, "gemini");
+    const fakeHome = path.join(dir, "user-home");
+    const strayToken = path.join(geminiDir, ...PRIMARY_TOKEN_RELATIVE.split("/"));
+    mkdirSync(path.dirname(strayToken), { recursive: true });
+    mkdirSync(fakeHome, { recursive: true });
+    writeFileSync(
+      strayToken,
+      JSON.stringify({
+        id_token_email: "stale@example.com",
+        token: { refresh_token: "stale-ref" },
+      }),
+    );
+
+    // Stray fallback token file alone must not rewrite HOME.
+    let seenHome = "";
+    await withAgyGeminiHome({
+      environment: { HOME: fakeHome },
+      geminiDir,
+      isWindows: false,
+      action: async (env) => {
+        seenHome = env.HOME!;
+      },
+    });
+    expect(seenHome).toBe(fakeHome);
+
+    // POSIX SSH session enables file token storage and rewrites HOME.
+    let sshHome = "";
+    await withAgyGeminiHome({
+      environment: { HOME: fakeHome, SSH_CONNECTION: "1.2.3.4 1234 5.6.7.8 22" },
+      geminiDir,
+      isWindows: false,
+      action: async (env) => {
+        sshHome = env.HOME!;
+        expect(existsSync(path.join(sshHome, ".gemini"))).toBe(true);
+      },
+    });
+    expect(sshHome).not.toBe(fakeHome);
+    expect(existsSync(sshHome)).toBe(false);
+
+    // macOS without file token storage probes Keychain instead of the stray file.
+    const macKeychain = await probeLocalAgyCredential({
+      environment: { HOME: fakeHome },
+      geminiDir,
+      platform: "darwin",
+      readMacOsKeychain: async () => ({
+        fingerprint: "keychain-mdat:20261217103130Z",
+        email: null,
+      }),
+    });
+    expect(macKeychain).toEqual({
+      fingerprint: "keychain-mdat:20261217103130Z",
+      email: null,
+    });
+
+    // macOS with explicit file token storage reads the file token.
+    const macFile = await probeLocalAgyCredential({
+      environment: { HOME: fakeHome, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+      geminiDir,
+      platform: "darwin",
+      readMacOsKeychain: async () => {
+        throw new Error("should not probe keychain when file storage is active");
+      },
+    });
+    expect(macFile?.email).toBe("stale@example.com");
+
+    // Linux continues to read the file token.
+    const linuxFile = await probeLocalAgyCredential({
+      environment: { HOME: fakeHome },
+      geminiDir,
+      platform: "linux",
+    });
+    expect(linuxFile?.email).toBe("stale@example.com");
+  });
+
+  test("runAgyQuota and runAgyModels keep signIn=false on network token refresh errors", async () => {
+    const dir = makeTempDir();
+    const fakeHome = path.join(dir, "user-home");
+    mkdirSync(fakeHome, { recursive: true });
+    const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: fakeHome };
+
+    const netFailBin = path.join(dir, "fake-agy-netfail");
+    writeExecutable(
+      netFailBin,
+      `#!/bin/sh
+LOG=""
+if [ "$1" = "--log-file" ]; then
+  LOG="$2"
+  shift 2
+fi
+if [ -n "$LOG" ]; then
+  echo 'W1217 18:38:18.910 browser.go:402] token refresh failed due to network error: EOF' > "$LOG"
+fi
+echo "Error: Please sign in to continue." >&2
+exit 1
+`,
+    );
+
+    const quotaErr = await runAgyQuota({
+      executable: netFailBin,
+      environment: env,
+    }).catch((e: unknown) => e);
+    expect(quotaErr).toBeInstanceOf(AgyUnavailable);
+    expect((quotaErr as AgyUnavailable).signIn).toBe(false);
+
+    const modelsErr = await runAgyModels({
+      executable: netFailBin,
+      environment: env,
+    }).catch((e: unknown) => e);
+    expect(modelsErr).toBeInstanceOf(AgyUnavailable);
+    expect((modelsErr as AgyUnavailable).signIn).toBe(false);
+
+    // JSON ERROR envelope from usage --json also stays signIn=false on network error.
+    const jsonErrBin = path.join(dir, "fake-agy-json-netfail");
+    writeExecutable(
+      jsonErrBin,
+      `#!/bin/sh
+if [ "$1" = "--log-file" ]; then
+  echo 'W1217 18:38:18.910 keyring.go:71] keyringAuth: token validation failed due to network error: EOF' > "$2"
+  shift 2
+fi
+echo '{"status":"ERROR","error":"Please sign in"}'
+exit 1
+`,
+    );
+    const jsonQuotaErr = await runAgyQuota({
+      executable: jsonErrBin,
+      environment: env,
+    }).catch((e: unknown) => e);
+    expect(jsonQuotaErr).toBeInstanceOf(AgyUnavailable);
+    expect((jsonQuotaErr as AgyUnavailable).signIn).toBe(false);
+
+    // Genuine unauthenticated response (no network error in log) still sets signIn=true.
+    const signedOutBin = path.join(dir, "fake-agy-signedout");
+    writeExecutable(
+      signedOutBin,
+      `#!/bin/sh
+if [ "$1" = "--log-file" ]; then
+  echo 'I1217 18:38:18.910 auth.go:1] no token found' > "$2"
+  shift 2
+fi
+echo "Error: Please sign in to view account usage." >&2
+exit 1
+`,
+    );
+    const signedOutErr = await runAgyQuota({
+      executable: signedOutBin,
+      environment: env,
+    }).catch((e: unknown) => e);
+    expect(signedOutErr).toBeInstanceOf(AgyUnavailable);
+    expect((signedOutErr as AgyUnavailable).signIn).toBe(true);
   });
 
   test("parseAgyOAuthUrl, rewriteOAuthRedirectPort, useWebSocket=false shim, and log watcher", async () => {
@@ -1876,10 +2100,14 @@ describe("status panel", () => {
     expect(snap.updatedAt).toBe(quota.fetchedAt.getTime());
 
     const list = toModelListResult(
-      [{ id: "m1", label: "M1", efforts: ["low", "high"] }],
+      [{ id: "m1", label: "M1", efforts: ["low", "high", "xhigh"] }],
       "alice@example.com",
     );
-    expect(list.effortsByModel?.m1?.map((e) => e.id)).toEqual(["low", "high"]);
+    expect(list.effortsByModel?.m1).toEqual([
+      { id: "low", label: "Low" },
+      { id: "high", label: "High" },
+      { id: "xhigh", label: "XHigh" },
+    ]);
 
     // Verify zero forbidden strings across all rendered panels & locales
     const panels = [

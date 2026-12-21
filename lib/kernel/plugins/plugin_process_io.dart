@@ -90,6 +90,7 @@ class PluginProcess {
     this._onReadStoreChain,
     this._onActionProgress,
     this._onQuotaUpdated,
+    this._onAccountsUpdated,
     this._onStatusUpdated,
     this._onModelsUpdated,
     this.idleTtl = const Duration(seconds: 60),
@@ -185,6 +186,7 @@ class PluginProcess {
   _onReadStoreChain;
   final void Function(PluginActionProgress progress)? _onActionProgress;
   final void Function(PluginQuotaSnapshot? quota)? _onQuotaUpdated;
+  final void Function(PluginAccountsSnapshot? accounts)? _onAccountsUpdated;
   final void Function(PluginStatusPanel status)? _onStatusUpdated;
   final void Function(PluginModelListResult result)? _onModelsUpdated;
   final ChildProcessRegistry? _registry;
@@ -462,7 +464,13 @@ class PluginProcess {
         }
       }
     } on Object catch (error) {
-      await _terminateChannel(gen, channel, peer, rpcLines);
+      await _terminateChannel(
+        gen,
+        channel,
+        peer,
+        rpcLines,
+        notifySessions: false,
+      );
       final tail = stderrTail(20);
       final suffix = tail.isEmpty ? '' : '\n$tail';
       throw StateError(
@@ -757,6 +765,18 @@ class PluginProcess {
       }
     };
 
+    peer.notificationHandlers['plugin/accountsUpdated'] = (params) {
+      final raw = params is Map && params.containsKey('accounts')
+          ? params['accounts']
+          : params;
+      final snapshot = raw == null
+          ? null
+          : PluginAccountsSnapshot.tryFromJson(raw);
+      if (raw == null || snapshot != null) {
+        _onAccountsUpdated?.call(snapshot);
+      }
+    };
+
     peer.notificationHandlers['plugin/statusUpdated'] = (params) {
       final raw =
           params is Map &&
@@ -864,6 +884,63 @@ class PluginProcess {
   }) async {
     final result = await request('plugin/quota', {'refresh': refresh}, timeout);
     return PluginQuotaSnapshot.tryFromJson(result);
+  }
+
+  Future<PluginAccountsSnapshot?> getAccounts({
+    bool refresh = false,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final result = await request('plugin/accounts', {
+      'refresh': refresh,
+    }, timeout);
+    return PluginAccountsSnapshot.tryFromJson(result);
+  }
+
+  Future<PluginAccountActionResult> runAccountAction({
+    required String action,
+    String? accountId,
+    bool? enabled,
+    String? label,
+    List<String>? order,
+    String? strategy,
+    Map<String, Object?> params = const {},
+    Future<void>? cancel,
+    Duration? timeout,
+  }) async {
+    final result = await request(
+      'plugin/accountAction',
+      {
+        'action': action,
+        'accountId': ?accountId,
+        'enabled': ?enabled,
+        'label': ?label,
+        'order': ?order,
+        'strategy': ?strategy,
+        if (params.isNotEmpty) 'params': params,
+      },
+      timeout,
+      cancel,
+    );
+    if (result is Map) return PluginAccountActionResult.fromJson(result);
+    return const PluginAccountActionResult(ok: true);
+  }
+
+  Future<PluginAccountSelectResult?> selectAccount({
+    String? sessionId,
+    String? model,
+    String? strategy,
+    List<String>? exclude,
+    bool peek = false,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final result = await request('plugin/selectAccount', {
+      'sessionId': ?sessionId,
+      'model': ?model,
+      'strategy': ?strategy,
+      if (exclude != null && exclude.isNotEmpty) 'exclude': exclude,
+      if (peek) 'peek': true,
+    }, timeout);
+    return PluginAccountSelectResult.tryFromJson(result);
   }
 
   Future<({String text, Map<String, Object?>? usage})?> auxiliaryPrompt({
@@ -1040,7 +1117,7 @@ class PluginProcess {
     }
   }
 
-  Future<void> stop() {
+  Future<void> stop({String? reason}) {
     if (_stopping case final stopping?) return stopping;
     final channel = _channel;
     final peer = _peer;
@@ -1056,11 +1133,16 @@ class PluginProcess {
       return Future.value();
     }
     final gen = _generation;
-    final future = _terminateChannel(gen, channel, peer, rpcLines).whenComplete(
-      () {
-        _stopping = null;
-      },
-    );
+    final future =
+        _terminateChannel(
+          gen,
+          channel,
+          peer,
+          rpcLines,
+          reason: reason,
+        ).whenComplete(() {
+          _stopping = null;
+        });
     _stopping = future;
     return future;
   }
@@ -1069,8 +1151,10 @@ class PluginProcess {
     int gen,
     PluginTransportChannel channel,
     RpcPeer peer,
-    StreamController<String> rpcLines,
-  ) async {
+    StreamController<String> rpcLines, {
+    bool notifySessions = true,
+    String? reason,
+  }) async {
     _cancelIdleTimer();
     final stdoutSub = _stdoutSub;
     final stderrSub = _stderrSub;
@@ -1103,6 +1187,13 @@ class PluginProcess {
       // Channel already closed.
     }
     await _logWrite;
+    if (notifySessions && _sessions.isNotEmpty) {
+      final message = reason ?? 'Plugin "$pluginId" was stopped.';
+      final detail = stderrTail(40);
+      for (final hooks in List.of(_sessions.values)) {
+        hooks.onProcessExit(message, detail);
+      }
+    }
   }
 
   void _handleExit(int gen, int code) {

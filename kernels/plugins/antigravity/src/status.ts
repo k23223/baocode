@@ -60,9 +60,10 @@ function t(en: string, zh: string, vi: string): Record<string, string> {
   return { en, zh, vi };
 }
 
-function capitalize(word: string): string {
-  if (!word) return word;
-  return word[0]!.toUpperCase() + word.slice(1);
+function formatEffortLabel(effort: string): string {
+  if (!effort) return effort;
+  if (effort.toLowerCase() === "xhigh") return "XHigh";
+  return effort[0]!.toUpperCase() + effort.slice(1);
 }
 
 /** Converts Antigravity models into the Wire Protocol v2 `ModelListResult`. */
@@ -77,7 +78,7 @@ export function toModelListResult(
     if (model.efforts.length > 0) {
       effortsByModel[model.id] = model.efforts.map((effort) => ({
         id: effort,
-        label: capitalize(effort),
+        label: formatEffortLabel(effort),
       }));
     }
   }
@@ -487,9 +488,9 @@ export function buildAgyStatusPanel(state: AgyStatusState): PluginStatusPanel {
           style: "danger",
           disabled: busy,
           confirm: t(
-            "Sign out of Antigravity? This also signs out the Antigravity CLI in your terminal.",
-            "确定退出 Antigravity 登录吗？终端里的 Antigravity CLI 也会同步退出。",
-            "Đăng xuất khỏi Antigravity? Thao tác này cũng đăng xuất Antigravity CLI trong terminal.",
+            "Sign out of Antigravity? Your terminal Antigravity CLI login will not be affected.",
+            "确定退出 Antigravity 登录吗？不会影响终端里的 Antigravity CLI 登录状态。",
+            "Đăng xuất khỏi Antigravity? Phiên đăng nhập Antigravity CLI trong terminal không bị ảnh hưởng.",
           ),
         },
       );
@@ -526,9 +527,9 @@ export function buildAgyStatusPanel(state: AgyStatusState): PluginStatusPanel {
       id: "account",
       title: t("Google Account", "Google 账号", "Tài khoản Google"),
       subtitle: t(
-        "Signing in opens the browser. The sign-in is shared with Antigravity CLI in your terminal.",
-        "登录会打开浏览器。登录状态与终端里的 Antigravity CLI 共用。",
-        "Đăng nhập sẽ mở trình duyệt. Phiên đăng nhập được dùng chung với Antigravity CLI trong terminal.",
+        "Signing in opens the browser. Credentials are stored isolated from your terminal Antigravity CLI.",
+        "登录会打开浏览器。凭据独立保存，与终端里的 Antigravity CLI 互不影响。",
+        "Đăng nhập sẽ mở trình duyệt. Thông tin đăng nhập được lưu riêng, tách biệt với Antigravity CLI trong terminal.",
       ),
       badge: accountBadge,
       rows: accountRows,
