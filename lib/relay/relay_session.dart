@@ -14,6 +14,7 @@ class RelaySession extends ValueNotifier<bool> {
   bool _loggingIn = false;
   int _generation = 0;
   int _failures = 0;
+  bool _restoringExpired = false;
 
   Future<void> restore() async {
     final expiry = await auth.restore();
@@ -35,6 +36,7 @@ class RelaySession extends ValueNotifier<bool> {
     final remaining = expiry.difference(DateTime.now());
     final generation = ++_generation;
     _failures = 0;
+    _restoringExpired = remaining <= Duration.zero && auth.remembersPassword;
     value = remaining > Duration.zero || auth.remembersPassword;
     if (!value) return;
     if (auth.remembersPassword) {
@@ -65,6 +67,12 @@ class RelaySession extends ValueNotifier<bool> {
       if (generation != _generation) return;
       _failures = 0;
       _scheduleRenew(expiry.difference(DateTime.now()), generation);
+      // A remembered login unlocks offline before the account API is usable.
+      // Wake model listeners once on recovery, not on routine token rotations.
+      if (_restoringExpired) {
+        _restoringExpired = false;
+        notifyListeners();
+      }
       _prefetch();
     } on RelayRenewalDenied {
       if (generation == _generation) value = false;

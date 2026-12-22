@@ -187,6 +187,7 @@ class AppSettings {
       case SettingsSection.models when AppPlatform.isRelayClient:
         final store = ModelProviders.current;
         return RelayModelsPage(
+          workspace: workspace,
           store: store is RelayProviders ? store : null,
           session: store is RelayProviders ? RelaySession.current : null,
         );

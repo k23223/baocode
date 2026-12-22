@@ -259,9 +259,12 @@ class ModelProviders extends ChangeNotifier {
 
   /// Those offered in the picker.
   List<ModelProvider> get enabled => [
-    for (final provider in providers)
+    for (final provider in modelSources)
       if (provider.enabled && provider.enabledModels.isNotEmpty) provider,
   ];
+
+  /// Includes session-managed sources without exporting them as user settings.
+  List<ModelProvider> get modelSources => providers;
 
   ModelProvider? provider(String? id) =>
       providers.where((provider) => provider.id == id).firstOrNull;
@@ -412,7 +415,7 @@ class ModelProviders extends ChangeNotifier {
   /// upstreams turned on, [imageModel] first, the others in order.
   List<({ModelProvider provider, ProviderModel model})> get imageModels {
     final all = [
-      for (final provider in providers)
+      for (final provider in modelSources)
         if (provider.enabled && provider.connected)
           for (final model in provider.imageModels)
             (provider: provider, model: model),

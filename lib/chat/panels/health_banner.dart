@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../kernel/kernel_types.dart';
 import '../../l10n/l10n.dart';
+import '../../models/model_providers.dart';
+import '../../relay/relay_providers.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/codicons.dart';
 import '../../theme/workbench_theme.dart' show themeColors;
@@ -85,6 +87,17 @@ class _HealthBannerState extends State<HealthBanner> {
   Widget build(BuildContext context) {
     final health = widget.health;
     if ((health.noModel, widget.onSetUpModel) case (true, final setUp?)) {
+      if (ModelProviders.current case final RelayProviders relay) {
+        return ListenableBuilder(
+          listenable: relay,
+          builder: (context, _) => relay.loading
+              ? const SizedBox.shrink()
+              : _NoModel(
+                  onSetUp: setUp,
+                  note: health.noModelNote ?? context.l10n.composerPickModel,
+                ),
+        );
+      }
       return _NoModel(onSetUp: setUp, note: health.noModelNote);
     }
     final detail = health.detail?.trim();

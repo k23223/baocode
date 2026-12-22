@@ -110,6 +110,7 @@ import 'link/screen_host_service.dart';
 import 'notifications/attention_host.dart';
 import 'notifications/attention_service.dart';
 import 'notifications/attention_settings.dart';
+import 'platform/app_platform.dart' show AppPlatform;
 import 'platform/data_dir.dart' show DataDirectory;
 import 'platform/event_log.dart' show appEvent;
 import 'platform/local_paths.dart'
@@ -3094,8 +3095,8 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
   /// about in this window, brought in front; once added, its page in
   /// Settings → Models.
   Future<void> _importUpstream(String link) async {
-    // The channel build's only upstream is its account's.
-    if (ChannelSetup.channelBuild) return;
+    // These editions provision upstreams from the account, not import links.
+    if (ChannelSetup.channelBuild || AppPlatform.isRelayClient) return;
     _windows?.showChat();
     final l10n = context.l10n;
     final import = UpstreamImport.parse(link);

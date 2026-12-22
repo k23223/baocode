@@ -268,9 +268,12 @@ class _FetchModelsDialogState extends State<FetchModelsDialog> {
     });
     final shown = Future<void>.delayed(widget.minLoading);
     try {
-      final listed = [
-        ...await widget.list(widget.provider, await widget.keyOf()),
-      ]..sort((a, b) => compareModelNames(a.id, b.id));
+      final listed =
+          [...await widget.list(widget.provider, await widget.keyOf())]
+            ..sort((a, b) {
+              final order = widget.provider.compareModels?.call(a, b) ?? 0;
+              return order != 0 ? order : compareModelNames(a.id, b.id);
+            });
       await shown;
       if (mounted) setState(() => _listed = listed);
     } on Object catch (error) {
@@ -574,11 +577,16 @@ Future<ProviderModel?> showModelEditDialog(
   required ModelProvider provider,
   ProviderModel? model,
   ProviderModel? template,
+  bool fixedEndpoint = false,
 }) => showIdeModal<ProviderModel>(
   context,
   alignment: const Alignment(0, -0.5),
-  builder: (context) =>
-      ModelEditDialog(provider: provider, model: model, template: template),
+  builder: (context) => ModelEditDialog(
+    provider: provider,
+    model: model,
+    template: template,
+    fixedEndpoint: fixedEndpoint,
+  ),
 );
 
 class ModelEditDialog extends StatefulWidget {
@@ -587,7 +595,10 @@ class ModelEditDialog extends StatefulWidget {
     required this.provider,
     this.model,
     this.template,
+    this.fixedEndpoint = false,
   });
+
+  final bool fixedEndpoint;
 
   final ModelProvider provider;
   final ProviderModel? model;
@@ -935,7 +946,8 @@ class _ModelEditDialogState extends State<ModelEditDialog> {
                     ],
                   ),
                 ),
-              if (!widget.provider.protocol.usesAccounts)
+              if (!widget.fixedEndpoint &&
+                  !widget.provider.protocol.usesAccounts)
                 _field(
                   l10n.modelsEndpointUrl,
                   Column(

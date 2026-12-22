@@ -17,6 +17,7 @@ import '../../models/model_provider.dart'
 import '../../models/model_providers.dart';
 import '../../models/model_runtime.dart' show codexService;
 import '../../models/model_welcome.dart';
+import '../../relay/relay_providers.dart';
 import '../../remote/remote_location.dart';
 import '../../settings/settings_dialog.dart'
     show SettingsOpener, SettingsSection;
@@ -358,6 +359,9 @@ class _SessionModelPickerState extends State<SessionModelPicker> {
     final l10n = context.l10n;
     if (model == null) {
       if (!_session.health.noModel) return const SizedBox.shrink();
+      if (ModelProviders.current case RelayProviders(loading: true)) {
+        return const SizedBox.shrink();
+      }
       return _SetUpPill(
         label: l10n.modelSetUp,
         onTap: () => unawaited(showModelWelcome(context)),

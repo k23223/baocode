@@ -151,10 +151,22 @@ int compareModelNames(String a, String b) {
   return byName != 0 ? byName : a.compareTo(b);
 }
 
+int? parseModelCreated(Object? value) =>
+    value is int && value > 0 ? value : null;
+
+/// Metadata shared by the discovery dialog and the saved model list.
+abstract interface class ModelListEntry {
+  String get id;
+
+  /// Unix seconds reported by the models endpoint, if available.
+  int? get created;
+}
+
 /// One model of an upstream.
-class ProviderModel {
+class ProviderModel implements ModelListEntry {
   const ProviderModel({
     required this.id,
+    this.created,
     this.label,
     this.contextWindow,
     this.efforts,
@@ -198,7 +210,11 @@ class ProviderModel {
   static const defaultContext = 200000;
 
   /// As the upstream names it.
+  @override
   final String id;
+
+  @override
+  final int? created;
 
   /// As the picker shows it; [id] when unset.
   final String? label;
@@ -286,6 +302,7 @@ class ProviderModel {
 
   ProviderModel copyWith({
     String? id,
+    int? Function()? created,
     String? Function()? label,
     int? Function()? contextWindow,
     List<String>? Function()? efforts,
@@ -299,6 +316,7 @@ class ProviderModel {
     String? Function()? endpointUrl,
   }) => ProviderModel(
     id: id ?? this.id,
+    created: created == null ? this.created : created(),
     label: label == null ? this.label : label(),
     contextWindow: contextWindow == null ? this.contextWindow : contextWindow(),
     efforts: efforts == null ? this.efforts : efforts(),
@@ -316,6 +334,7 @@ class ProviderModel {
 
   Map<String, Object?> toJson() => {
     'id': id,
+    'created': ?created,
     if (label case final label? when label.trim().isNotEmpty) 'label': label,
     'contextWindow': ?contextWindow,
     'efforts': ?efforts,
@@ -335,6 +354,7 @@ class ProviderModel {
     if (id is! String || id.trim().isEmpty) return null;
     return ProviderModel(
       id: id.trim(),
+      created: parseModelCreated(json['created']),
       label: json['label'] is String ? json['label'] as String : null,
       contextWindow: switch (json['contextWindow']) {
         final int tokens when tokens > 0 => tokens,
@@ -370,6 +390,7 @@ class ProviderModel {
   bool operator ==(Object other) =>
       other is ProviderModel &&
       other.id == id &&
+      other.created == created &&
       other.label == label &&
       other.contextWindow == contextWindow &&
       _sameList(other.efforts, efforts) &&
@@ -385,6 +406,7 @@ class ProviderModel {
   @override
   int get hashCode => Object.hash(
     id,
+    created,
     label,
     contextWindow,
     efforts == null ? null : Object.hashAll(efforts!),
@@ -641,6 +663,7 @@ class ModelProvider {
     this.enabled = true,
     this.models = const [],
     this.modelsOrdered = false,
+    this.compareModels,
     this.roles = const ProviderRoles(),
     this.disableNonessentialTraffic = false,
     this.preserveThinking = false,
@@ -683,6 +706,9 @@ class ModelProvider {
   /// Whether the user has put [models] in an order of their own (dragged
   /// in Settings → Models): listed so, not by name ([sortedModels]).
   final bool modelsOrdered;
+
+  /// Optional runtime order for managed model lists, never a saved preference.
+  final Comparator<ModelListEntry>? compareModels;
   final ProviderRoles roles;
 
   /// `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`: no telemetry, update
@@ -763,11 +789,13 @@ class ModelProvider {
       accounts.where((account) => account.id == id).firstOrNull;
 
   /// [models] as they are listed: in the user's order ([modelsOrdered]),
-  /// else by name ([compareModelNames]).
+  /// else by the provider’s default order, then by display name.
   List<ProviderModel> get sortedModels => _sorted[this] ??= List.unmodifiable(
     modelsOrdered
         ? models
         : ([...models]..sort((a, b) {
+            final order = compareModels?.call(a, b) ?? 0;
+            if (order != 0) return order;
             final byName = compareModelNames(a.displayName, b.displayName);
             return byName != 0 ? byName : a.id.compareTo(b.id);
           })),
@@ -943,6 +971,7 @@ class ModelProvider {
     enabled: enabled ?? this.enabled,
     models: models ?? this.models,
     modelsOrdered: modelsOrdered ?? this.modelsOrdered,
+    compareModels: compareModels,
     roles: roles ?? this.roles,
     disableNonessentialTraffic:
         disableNonessentialTraffic ?? this.disableNonessentialTraffic,

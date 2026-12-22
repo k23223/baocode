@@ -7,6 +7,7 @@ import '../base/step_clock.dart';
 import '../icons/brand_logos.dart';
 import '../ide/ide_button.dart';
 import '../l10n/l10n.dart';
+import '../relay/relay_providers.dart';
 import '../settings/pages/models_page.dart' show ModelsSettingsPage;
 import '../settings/settings_dialog.dart' show SettingsOpener, SettingsSection;
 import '../settings/user_settings.dart' show GlobalStorage;
@@ -31,6 +32,12 @@ Future<void> showModelWelcome(
 }) {
   final store = providers ?? ModelProviders.current;
   final open = openSettings ?? SettingsOpener.maybeOf(context);
+  // Relay provisions its own groups. Never create an empty manual upstream,
+  // even when a restored session is still waiting for its first model list.
+  if (store is RelayProviders) {
+    open?.call(SettingsSection.models);
+    return Future.value();
+  }
   final name = context.l10n.modelsNewProviderName;
   ModelWelcome.welcomed = true;
   return showWelcomeDialog(

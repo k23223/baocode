@@ -124,8 +124,11 @@ class RelayAuth {
     return availableGroups();
   }
   Future<List<RelayGroup>>? _groupsRequest;
+  int? get modelKeyId => _key?.id;
   int? get groupId => _key?.groupId;
-  String? get groupName => _groups.where((g) => g.id == groupId).firstOrNull?.name ?? _key?.groupName;
+  RelayGroup? get _currentGroup => _groups.where((g) => g.id == groupId).firstOrNull;
+  String? get groupName => _currentGroup?.name ?? _key?.groupName;
+  RelayPlatform get groupPlatform => _currentGroup?.platform ?? _key?.platform ?? RelayPlatform.openai;
 
   Future<void> _writes = Future.value();
   Future<void> _persist(Future<void> Function() action) {
@@ -225,12 +228,33 @@ class RelayAuth {
     final revision = _groupRevision;
     final groups = await fetchRelayGroups(token, _keys);
     _requireSession(epoch);
-    final key = previous == null
-        ? await ensureRelayKey(token, _keys, existingValue: _modelKey!)
-        : await readRelayKey(token, _keys, previous);
+    ManagedRelayKey key;
+    try {
+      key = previous == null
+          ? await ensureRelayKey(token, _keys, existingValue: _modelKey!)
+          : await readRelayKey(token, _keys, previous);
+    } on RelayKeyNotFound {
+      // A deleted key id is not proof that its name is free. Repeat the
+      // login lookup and provision only after a complete, successful search.
+      _requireSession(epoch);
+      key = await ensureRelayKey(
+        _token!, _keys, checkSession: () => _requireSession(epoch),
+      );
+    }
     _requireSession(epoch);
+    final group = groups.where((g) => g.id == key.groupId).firstOrNull;
+    if (group != null && key.platform != null && key.platform != group.platform) {
+      throw const RelayAuthException('密钥与分组的协议不匹配，请刷新后重试。');
+    }
+    final protocol = group?.platform ?? key.platform ??
+        (previous?.groupId == key.groupId ? previous?.platform : null);
+    if (protocol != key.platform) {
+      key = ManagedRelayKey(key.id, key.value, key.groupId, key.groupName, protocol);
+    }
     if (!_switching && revision == _groupRevision &&
-        (previous == null || previous.groupId != key.groupId || previous.groupName != key.groupName)) {
+        (previous == null || previous.id != key.id || previous.value != key.value ||
+            previous.groupId != key.groupId || previous.groupName != key.groupName ||
+            previous.platform != key.platform)) {
       await _keep(token, _expiry!, key, _email, epoch);
     }
     _requireSession(epoch);
@@ -241,12 +265,40 @@ class RelayAuth {
     return groups;
   }
 
+  // Per-group credentials stay in this login only, never in settings or exports.
+  final _groupKeys = <int, Future<ManagedRelayKey>>{};
+
+  Future<ManagedRelayKey> keyForGroup(int id) async {
+    final epoch = _epoch;
+    void check() {
+      _requireSession(epoch);
+      if (!_groups.any((g) => g.id == id)) {
+        throw const RelayAuthException('分组已不可用，请刷新后重试。');
+      }
+    }
+    check();
+    if (_key?.groupId == id) return _key!;
+    final pending = _groupKeys[id] ??= ensureRelayKey(
+      _token!, _keys, groupId: id, checkSession: check,
+    );
+    try {
+      final key = await pending;
+      check();
+      if (key.platform != null && !_groups.any((g) => g.id == id && g.platform == key.platform)) {
+        throw const RelayAuthException('密钥与分组的协议不匹配，请刷新后重试。');
+      }
+      return key;
+    } finally {
+      if (identical(_groupKeys[id], pending)) _groupKeys.remove(id);
+    }
+  }
+
   Future<void> switchGroup(int id) async {
     final epoch = _epoch;
     _requireSession(epoch);
     if (_switching) throw const RelayAuthException('正在切换分组，请稍候。');
     if (_key == null || !_groups.any((g) => g.id == id)) {
-      throw const RelayAuthException('请选择该账号可用的 OpenAI 分组。');
+      throw const RelayAuthException('请选择该账号可用的分组。');
     }
     _switching = true;
     ++_groupRevision;
@@ -278,7 +330,7 @@ class RelayAuth {
     if (_groupsUpdatedAt case final time?)
       'groups': {
         'as_of': time.toUtc().toIso8601String(),
-        'items': [for (final g in _groups) {'id': g.id, 'name': g.name}],
+        'items': [for (final g in _groups) {'id': g.id, 'name': g.name, 'platform': g.platform.name}],
       },
     if ((accountCache.value, accountCache.updatedAt) case (final account?, final time?))
       'account': {
@@ -333,7 +385,9 @@ class RelayAuth {
       final restored = <int, RelayGroup>{};
       for (final item in items) {
         if (item case {'id': int id, 'name': String name} when id > 0 && name.trim().isNotEmpty) {
-          restored[id] = RelayGroup(id, name);
+          // Snapshots predating protocol support only contained OpenAI groups.
+          final protocol = RelayPlatform.parse(item['platform'] ?? 'openai');
+          if (protocol != null) restored[id] = RelayGroup(id, name, protocol);
         }
       }
       if (time != null && !time.isAfter(_now()) && restored.length == items.length) {
@@ -362,6 +416,7 @@ class RelayAuth {
         'key_id': key.id,
         'group_id': key.groupId,
         'group_name': ?key.groupName,
+        'group_platform': ?key.platform?.name,
         if (hasGroupSnapshot || accountCache.value != null || usageCache.value != null)
           'overview': _snapshot(),
         'email': ?email,
@@ -409,7 +464,8 @@ class RelayAuth {
               _token = token;
               _expiry = expiry;
               if (data case {'key_id': int id, 'group_id': int groupId} when id > 0 && groupId > 0) {
-                _key = ManagedRelayKey(id, kept, groupId, data['group_name'] as String?);
+                _key = ManagedRelayKey(id, kept, groupId, data['group_name'] as String?,
+                    RelayPlatform.parse(data['group_platform']));
               }
             } else {
               // Upgrade sessions saved before automatic key setup existed.
@@ -591,6 +647,7 @@ class RelayAuth {
     _token = null;
     _expiry = null;
     _key = null;
+    _groupKeys.clear();
     _groups = const [];
     _groupsUpdatedAt = null;
     _groupsRequest = null;

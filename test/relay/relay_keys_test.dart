@@ -52,4 +52,28 @@ void main() {
       expect(methods, ['GET']);
     }
   });
+
+  test('only reuses a group key with the exact name and group', () async {
+    const name = '$relayKeyName-65';
+    final valid = item(name: name, group: 65);
+    for (final entry in [
+      valid,
+      item(name: name),
+      {...valid, 'key': 'sk-***'},
+      {...valid, 'expires_at': '2020-01-01T00:00:00Z'},
+    ]) {
+      final methods = <String>[];
+      final pending = ensureRelayKey('session', (method, uri, _, _) async {
+        methods.add(method);
+        expect(uri.queryParameters['search'], name);
+        return ok(list([item(), entry], total: 2));
+      }, groupId: 65);
+      if (entry == valid) {
+        expect((await pending).groupId, 65);
+      } else {
+        await expectLater(pending, throwsA(isA<RelayAuthException>()));
+      }
+      expect(methods, ['GET']);
+    }
+  });
 }

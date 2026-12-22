@@ -31,6 +31,7 @@ import '../../models/model_provider.dart';
 import '../../models/model_providers.dart';
 import '../../models/model_runtime.dart';
 import '../../models/upstream.dart';
+import '../../relay/relay_providers.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/codicons.dart';
 import '../../theme/theme_optical_widgets.dart';
@@ -90,6 +91,8 @@ class ModelsSettingsPage extends StatefulWidget {
     this.magpie,
     this.claudeResets,
     this.claudeSettingsGuard,
+    this.accountPanel,
+    this.groupActions,
   });
 
   final ModelProviders providers;
@@ -101,6 +104,8 @@ class ModelsSettingsPage extends StatefulWidget {
 
   /// Audit & restore guard for `~/.claude/settings.json`; the app's when null.
   final ClaudeSettingsGuard? claudeSettingsGuard;
+  final Widget? accountPanel;
+  final Widget? groupActions;
 
   /// magpie as found here, and the upstream that follows it; the app's
   /// when null.
@@ -179,14 +184,20 @@ class _ModelsSettingsPageState extends State<ModelsSettingsPage> {
   Set<String> _listedHosts = const {};
   bool _relisted = false;
 
+  RelayProviders? get _relay => switch (_providers) {
+    RelayProviders store => store,
+    _ => null,
+  };
+
   /// Whether [_featured] is the app's, got again behind it.
-  bool get _follows => widget.featured == null;
+  bool get _follows => _relay == null && widget.featured == null;
 
   @override
   void initState() {
     super.initState();
     _reveal();
     ModelsSettingsPage.reveal.addListener(_reveal);
+    if (_relay != null) return;
     if (_follows) FeaturedUpstream.known.addListener(_relist);
     if (_providers.builtinAvailable) unawaited(_claudeResets.refresh());
     scheduleMicrotask(() => unawaited(_claudeSettingsGuard.inspect()));
@@ -257,7 +268,7 @@ class _ModelsSettingsPageState extends State<ModelsSettingsPage> {
     listenable: Listenable.merge([_providers, _magpie, _claudeSettingsGuard]),
     builder: (context, _) {
       final open = _providers.provider(_open);
-      if (open != null) {
+      if (open != null && (_relay?.isManaged(open.id) ?? true)) {
         return ProviderSettingsPage(
           key: ValueKey(open.id),
           providers: _providers,
@@ -372,13 +383,14 @@ class _ModelsSettingsPageState extends State<ModelsSettingsPage> {
   Widget _list(BuildContext context) {
     final l10n = context.l10n;
     // The newest such: one imported later takes the place of one before.
-    final providers = _providers.providers;
+    final relay = _relay;
+    final providers = relay?.groups ?? _providers.providers;
     ModelProvider? pinned;
     for (final provider in providers) {
       if (_listedHosts.contains(provider.host.toLowerCase())) pinned = provider;
     }
     final magpie = _magpie.provider;
-    final ordered = _providers.providersOrdered
+    final ordered = relay != null || _providers.providersOrdered
         ? providers
         : [
             ?magpie,
@@ -393,12 +405,17 @@ class _ModelsSettingsPageState extends State<ModelsSettingsPage> {
     final shown = _defaultName(context, current);
     return SettingsPage(
       title: l10n.modelsTitle,
-      lead: FeaturedUpstreamsStrip(
-        upstreams: _featured,
-        follow: _follows,
-        hosts: [for (final provider in _providers.providers) provider.host],
-      ),
+      lead: relay != null
+          ? null
+          : FeaturedUpstreamsStrip(
+              upstreams: _featured,
+              follow: _follows,
+              hosts: [
+                for (final provider in _providers.providers) provider.host,
+              ],
+            ),
       children: [
+        ?widget.accountPanel,
         SettingsCard(
           children: [
             SettingsRow(
@@ -450,7 +467,9 @@ class _ModelsSettingsPageState extends State<ModelsSettingsPage> {
           ],
         ),
         SettingsGroup(
-          title: l10n.modelsProviders,
+          title: relay == null
+              ? l10n.modelsProviders
+              : l10n.channelAccountKeyGroup,
           children: [
             // Claude Code as set up on this machine: the CLI's alone, not
             // BaoCode's own core's.
@@ -467,18 +486,19 @@ class _ModelsSettingsPageState extends State<ModelsSettingsPage> {
                     unawaited(_providers.setBuiltinHidden(!value)),
                 trailing: _ClaudeResetsLabel(_claudeResets),
               ),
-            if (_claudeSettingsGuard.audit case final audit?
-                when audit.hasOverrides)
-              _ClaudeSettingsWarningRow(
-                fileCount: audit.fileOverrides.length,
-                envCount: audit.environmentOverrides.length,
-                onReview: () => unawaited(
-                  showClaudeSettingsGuardDialog(
-                    context,
-                    guard: _claudeSettingsGuard,
+            if (relay == null)
+              if (_claudeSettingsGuard.audit case final audit?
+                  when audit.hasOverrides)
+                _ClaudeSettingsWarningRow(
+                  fileCount: audit.fileOverrides.length,
+                  envCount: audit.environmentOverrides.length,
+                  onReview: () => unawaited(
+                    showClaudeSettingsGuardDialog(
+                      context,
+                      guard: _claudeSettingsGuard,
+                    ),
                   ),
                 ),
-              ),
             // The user's order once reordered; otherwise magpie beside Claude
             // Code's, then the newest at a listed site, then the rest as added.
             for (final provider in ordered)
@@ -534,33 +554,35 @@ class _ModelsSettingsPageState extends State<ModelsSettingsPage> {
                   draggable: ordered.length > 1,
                 ),
               ),
-            SettingsRow(
-              label: l10n.modelsAddProvider,
-              trailing: SettingsButtons(
-                children: [
-                  // magpie is here and nothing follows it yet.
-                  if (magpie == null && (_magpie.status?.installed ?? false))
-                    IdeButton(
-                      label: l10n.modelsMagpieJoin,
-                      leading: BrandLogo(
-                        'magpie',
-                        size: 15,
-                        color: IdeButtonColors.secondaryForeground,
+            if (relay == null)
+              SettingsRow(
+                label: l10n.modelsAddProvider,
+                trailing: SettingsButtons(
+                  children: [
+                    // magpie is here and nothing follows it yet.
+                    if (magpie == null && (_magpie.status?.installed ?? false))
+                      IdeButton(
+                        label: l10n.modelsMagpieJoin,
+                        leading: BrandLogo(
+                          'magpie',
+                          size: 15,
+                          color: IdeButtonColors.secondaryForeground,
+                        ),
+                        secondary: true,
+                        spinning: _joining,
+                        onPressed: _joining ? null : () => unawaited(_join()),
                       ),
-                      secondary: true,
-                      spinning: _joining,
-                      onPressed: _joining ? null : () => unawaited(_join()),
+                    IdeButton(
+                      label: l10n.modelsAddProvider,
+                      icon: Codicons.add,
+                      onPressed: () => unawaited(_add()),
                     ),
-                  IdeButton(
-                    label: l10n.modelsAddProvider,
-                    icon: Codicons.add,
-                    onPressed: () => unawaited(_add()),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
           ],
         ),
+        ?widget.groupActions,
       ],
     );
   }
@@ -1007,12 +1029,16 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
 
   /// Whether it follows magpie: its address and models are magpie's.
   bool get _follows => _provider.followsMagpie;
+  bool get _managed => switch (_providers) {
+    RelayProviders store => store.isManaged(_provider.id),
+    _ => false,
+  };
 
   @override
   void initState() {
     super.initState();
     _search.addListener(() => setState(() {}));
-    unawaited(_readKey());
+    if (!_managed) unawaited(_readKey());
     if (_provider.protocol.usesAccounts && _provider.accounts.isNotEmpty) {
       unawaited(_refreshQuota());
     }
@@ -1277,6 +1303,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
       provider: _provider,
       model: model,
       template: template,
+      fixedEndpoint: _managed,
     );
     if (edited != null) await _save(_providerNow.withModel(edited));
   }
@@ -1380,6 +1407,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
       overflow: TextOverflow.ellipsis,
       style: SettingsText.title,
     );
+    if (_managed) return title;
     final actions = [
       if (!_follows)
         IdeHover(
@@ -1816,79 +1844,87 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
       provider.protocol,
     );
     return [
-      SettingsRow(
-        label: l10n.modelsProtocol,
-        description: l10n.modelsProtocolDescription,
-        trailing: SettingsDropdown(
-          current: protocol,
-          semanticLabel: l10n.modelsChoiceLabel(l10n.modelsProtocol, protocol),
-          entries: () => [
-            for (final value in ProviderProtocol.values)
-              IdeMenuAction(
-                ModelsSettingsPage.protocolName(context, value),
-                enabled: value.selectable || value == provider.protocol,
-                checked: value == provider.protocol,
-                onSelected: () => unawaited(_setProtocol(value)),
-              ),
-          ],
-        ),
-      ),
-      if (!provider.protocol.usesAccounts) ...[
+      if (_managed) ...[
+        SettingsRow(label: l10n.modelsProtocol, description: protocol),
+        SettingsRow(label: l10n.modelsBaseUrl, description: provider.baseUrl),
+      ] else ...[
         SettingsRow(
-          label: l10n.modelsBaseUrl,
-          description: switch (provider.protocol) {
-            ProviderProtocol.gemini => l10n.modelsBaseUrlGeminiHint,
-            ProviderProtocol.anthropic => l10n.modelsBaseUrlAnthropicHint,
-            _ => l10n.modelsBaseUrlOpenAIHint,
-          },
-          trailing: _Field(
-            value: provider.baseUrl,
-            label: l10n.modelsBaseUrl,
-            placeholder: switch (provider.protocol) {
-              ProviderProtocol.gemini =>
-                'https://generativelanguage.googleapis.com/v1beta',
-              ProviderProtocol.anthropic => 'https://api.anthropic.com',
-              _ => 'https://api.openai.com/v1',
-            },
-            onCommit: (url) =>
-                unawaited(_save(_providerNow.copyWith(baseUrl: url.trim()))),
+          label: l10n.modelsProtocol,
+          description: l10n.modelsProtocolDescription,
+          trailing: SettingsDropdown(
+            current: protocol,
+            semanticLabel: l10n.modelsChoiceLabel(
+              l10n.modelsProtocol,
+              protocol,
+            ),
+            entries: () => [
+              for (final value in ProviderProtocol.values)
+                IdeMenuAction(
+                  ModelsSettingsPage.protocolName(context, value),
+                  enabled: value.selectable || value == provider.protocol,
+                  checked: value == provider.protocol,
+                  onSelected: () => unawaited(_setProtocol(value)),
+                ),
+            ],
           ),
         ),
-        SettingsRow(
-          label: l10n.modelsApiKey,
-          description: l10n.modelsApiKeyDescription,
-          below: [
-            if (_keyError case final error?)
-              SelectableText(
-                l10n.modelsApiKeyError(error),
-                style: SettingsText.description.copyWith(
-                  color: themeColors['errorForeground'],
+        if (!provider.protocol.usesAccounts) ...[
+          SettingsRow(
+            label: l10n.modelsBaseUrl,
+            description: switch (provider.protocol) {
+              ProviderProtocol.gemini => l10n.modelsBaseUrlGeminiHint,
+              ProviderProtocol.anthropic => l10n.modelsBaseUrlAnthropicHint,
+              _ => l10n.modelsBaseUrlOpenAIHint,
+            },
+            trailing: _Field(
+              value: provider.baseUrl,
+              label: l10n.modelsBaseUrl,
+              placeholder: switch (provider.protocol) {
+                ProviderProtocol.gemini =>
+                  'https://generativelanguage.googleapis.com/v1beta',
+                ProviderProtocol.anthropic => 'https://api.anthropic.com',
+                _ => 'https://api.openai.com/v1',
+              },
+              onCommit: (url) =>
+                  unawaited(_save(_providerNow.copyWith(baseUrl: url.trim()))),
+            ),
+          ),
+          SettingsRow(
+            label: l10n.modelsApiKey,
+            description: l10n.modelsApiKeyDescription,
+            below: [
+              if (_keyError case final error?)
+                SelectableText(
+                  l10n.modelsApiKeyError(error),
+                  style: SettingsText.description.copyWith(
+                    color: themeColors['errorForeground'],
+                  ),
                 ),
-              ),
-          ],
-          trailing: _keyRead
-              ? _Field(
-                  value: _key ?? '',
-                  label: l10n.modelsApiKey,
-                  obscure: !_showKey,
-                  toggles: [
-                    IdeInputToggle(
-                      icon: _showKey ? Codicons.eyeClosed : Codicons.eye,
-                      tooltip: _showKey
-                          ? l10n.modelsApiKeyHide
-                          : l10n.modelsApiKeyShow,
-                      checked: false,
-                      onChanged: (_) => setState(() => _showKey = !_showKey),
-                    ),
-                  ],
-                  onCommit: (key) {
-                    _key = key.trim();
-                    unawaited(_setKey(key));
-                  },
-                )
-              : const SizedBox(width: _Field.width, height: 26),
-        ),
-        ..._customUrls(context),
+            ],
+            trailing: _keyRead
+                ? _Field(
+                    value: _key ?? '',
+                    label: l10n.modelsApiKey,
+                    obscure: !_showKey,
+                    toggles: [
+                      IdeInputToggle(
+                        icon: _showKey ? Codicons.eyeClosed : Codicons.eye,
+                        tooltip: _showKey
+                            ? l10n.modelsApiKeyHide
+                            : l10n.modelsApiKeyShow,
+                        checked: false,
+                        onChanged: (_) => setState(() => _showKey = !_showKey),
+                      ),
+                    ],
+                    onCommit: (key) {
+                      _key = key.trim();
+                      unawaited(_setKey(key));
+                    },
+                  )
+                : const SizedBox(width: _Field.width, height: 26),
+          ),
+          ..._customUrls(context),
+        ],
       ],
       SettingsRow(
         label: l10n.modelsTest,

@@ -8,9 +8,10 @@ import 'codex/codex_api.dart';
 import 'model_provider.dart';
 
 /// What an upstream lists of its models (`GET /v1/models`).
-class RemoteModel {
+class RemoteModel implements ModelListEntry {
   const RemoteModel(
     this.id, {
+    this.created,
     this.label,
     this.contextWindow,
     this.efforts,
@@ -18,7 +19,10 @@ class RemoteModel {
     this.kind,
   });
 
+  @override
   final String id;
+  @override
+  final int? created;
   final String? label;
   final int? contextWindow;
 
@@ -562,6 +566,7 @@ List<RemoteModel> parseModelList(Object? json) {
       RemoteModel(
         id,
         label: label,
+        created: parseModelCreated(item['created']),
         contextWindow: window,
         efforts: switch (item['reasoning_levels']) {
           final List levels when levels.isNotEmpty => [
@@ -635,6 +640,7 @@ List<ProviderModel> mergeModelList(
       if (byId[model.id] case final remote? when follow)
         model.copyWith(
           missing: false,
+          created: () => remote.created,
           label: () => remote.label,
           contextWindow: () => remote.contextWindow,
           efforts: () => remote.efforts,
@@ -645,6 +651,7 @@ List<ProviderModel> mergeModelList(
       else if (byId[model.id] case final remote?)
         model.copyWith(
           missing: false,
+          created: () => remote.created,
           contextWindow: model.contextWindow == null
               ? () => remote.contextWindow
               : null,
@@ -668,6 +675,7 @@ List<ProviderModel> mergeModelList(
     merged.add(
       ProviderModel(
         id: remote.id,
+        created: remote.created,
         label: remote.label,
         contextWindow: remote.contextWindow,
         efforts: remote.efforts,
