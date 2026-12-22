@@ -1,0 +1,46 @@
+name: Relay verified artifact delivery 49
+on:
+  push:
+    branches: ['ci/relay-delivery-2.0.15-49']
+permissions:
+  actions: read
+jobs:
+  delivery:
+    name: Deliver verified Relay 49 artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify uploaded artifact metadata and issue encrypted delivery receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GNUPGHOME=$(mktemp -d)
+          printf '%s' 'mQGNBGsqgxEBDACYKUHEyRGVf6Ie9S7fnw/6irFVCDAuras11MWwdZ6gf+ozM70b5q8nRFDDGO/4HDLi5z4WgFv4SwEzgX0yvgJ9k9yuU/VunpkzRZwnjyReHuuQnvw+11eF/AZ5gKdjbxkTDM0V73zea8Yycc8OvkbFekw26Ml0tKM0qP8dVXLyA5djFnCAUjXJei1QPncWyvD/IAqYzXiVUYpr5F+MjwZTYEqP46hf30u/beI/YhFb7TY1779ep549RJ3e7PI92XM4GUSxOj5iZNfnkhAwV19gf4VVlsOod1XaxkVg7jFxmbNKOK22aVWl2JiCLuzaxP+Hyn0NhlSbYGGab731cHvcSLnrCR9JJxwmlfbj5a5Tskw1YdnJI8+zCRf5abjnnm+E0FKce+hQ1dGlZHfDt1MhTMXqVYHD4SJlgjzTYd14+dLjKejHqX+LQXn9tUxjIgOdiOPsdgEMqxeacr7VdI755S71Lpy1OSRQGocPBCg3Qv2MGwvEmfrPY2udsXwOxCsAEQEAAbQaUmVsYXkgNDkgYXJ0aWZhY3QgZGVsaXZlcnmJAdQEEwEKAD4WIQRu+lK1cA26UpUj4W5F9TiFlzw/+AUCayqDEQIbDQUJAAKjAAULCQgHAgYVCgkICwIEFgIDAQIeAQIXgAAKCRBF9TiFlzw/+MVPC/9mdo45/Ifs2ZwjFdTg5edHZebh7wUW0tQLVaXHfe7zXhvWIL0FZg5NiGL3VaL643bn6ZyYr1OwbKqlUv3uRKmNDxhaBdrjNC0ssaLf01KH9DzwJA1VP+FYb4202DlIhhBUsRoqV69z8bgXhL+jGFBSVTryAboV0C0BK7fWuvo2XVk7kWCgmOaIrOQj+hMrGr5ZOS6L3qEhLVtjD9C8h8AHhUorcNwdfta47S/uKR+wmNk9T3sZr+xHtVaHNJkwCaRRlAsc47zyzmxG0OR9IDdMcc+RdQ6bOkQMMqzF+N42LU36zaL0rkWA+/xPvlHLLeqBmLgbXKXBcPssdpTYnOau3KA09wHt/rumnUUKJi7tBnVhDE0LNKFkyGCIkkFi3kRvfKsPVbm9YWVnpCieO85gK54QJVy77PLSVlRZxPo2+Szye607QLnfs2LKHACCMByTQ6k/Reom2Jprp9Il8V9JlklFgNNCnt/lweHtB1Tmofs3KLfeeZSJuvaFAtko+bQ=' | base64 -d | gpg --batch --import
+          python3 -I - <<'PY'
+          import subprocess as sp, os, json, base64, urllib.parse, time
+          fingerprint = '6EFA52B5700DBA529523E16E45F53885973C3FF8'
+          aid = 17556529188
+          assert os.environ['GITHUB_REPOSITORY']=='k23223/baocode'
+          api = os.environ['GITHUB_API_URL']+'/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/artifacts/'+str(aid)
+          def get(endpoint, redirect=False):
+              args = ['curl','--silent','--show-error','--max-time','30','--proto','=https','--header','@-','-w','\n%{response_code}']
+              if redirect: args[-1]+='\n%{redirect_url}'; args.extend(['-o','/dev/null'])
+              for pause in [0,10,30,60]:
+                  if pause: time.sleep(pause)
+                  data=sp.check_output(args+[endpoint],input=('Authorization: Bearer '+os.environ['GH_TOKEN']+'\n').encode()).decode()
+                  parts=data.rsplit('\n',2 if redirect else 1)
+                  status=int(parts[1]);print('Delivery' if redirect else 'Metadata','HTTP',status,flush=True)
+                  if status==(302 if redirect else 200):return parts[-1] if redirect else json.loads(parts[0])
+                  if status not in (404,500,502,503,504):break
+              raise RuntimeError('Artifact request failed: HTTP '+str(status))
+          a=get(api); w=a['workflow_run']
+          assert w['id']==51077395315 and w['head_sha']=='37b55ec0bb3b34bed66cce845ab74088b1d2c6b3' and w['head_branch']=='ci/relay-build-2.0.15-49'
+          assert a['name']=='relay-windows-linux-2.0.15-49' and a['id']==aid and a['size_in_bytes']==132669732 and not a['expired']
+          assert a['digest']=='sha256:e7018adff21c60b715921ac29662106290b58cfd35ea7dbd672dfdc40cab9fbd'
+          url=get(api+'/zip',True);u=urllib.parse.urlsplit(url)
+          assert u.scheme=='https' and u.hostname.endswith(('.blob.core.windows.net','.actions.githubusercontent.com','.githubusercontent.com'))
+          receipt=sp.check_output(['gpg','--batch','--trust-model','always','-r',fingerprint,'--encrypt'],input=url.encode())
+          print('::notice title=Delivery::relay49-'+str(aid)+'-'+base64.b64encode(receipt).decode())
+          PY
