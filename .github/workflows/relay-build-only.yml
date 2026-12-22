@@ -1,0 +1,246 @@
+name: Relay build only
+
+on:
+  push:
+    branches: ['ci/relay-build-2.0.15-49']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: relay-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: 3.47.5
+
+jobs:
+  check:
+    name: Check Relay app version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        run: |
+          version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml)
+          code=$(sed -n "s/^const appVersionString = '\(.*\)';/\1/p" lib/update/version.dart)
+          [ "$version" = "$code" ] || { echo "::error::Version mismatch: $version vs $code"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          test "$version" = "2.0.15+49"
+          echo "Building 1元中转 $version from $GITHUB_SHA"
+
+  remote:
+    name: Build required remote binaries
+    needs: check
+    uses: ./.github/workflows/relay-build-remote.yml
+
+  windows:
+    name: Build Windows installer (${{ matrix.arch }})
+    needs: [check, remote]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        if: matrix.arch == 'x64'
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Clone Flutter for Windows Arm
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch "$env:FLUTTER_VERSION" https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & "$env:RUNNER_TEMP\flutter\bin\flutter.bat" precache --windows
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - id: iroh
+        uses: ./.github/actions/bao-iroh-prebuilt
+      - if: steps.iroh.outputs.hit != 'true'
+        uses: ./.github/actions/setup-rust
+      - uses: actions/download-artifact@v7
+        with:
+          name: remote
+          path: build/remote
+      - name: Build and package Relay
+        run: dart run tool/build_windows.dart --relay --remote-built --arch ${{ matrix.arch }}
+      - name: Install and launch the packaged app
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem build/installers/1元中转-*-setup*.exe | Select-Object -First 1
+          $installDir = Join-Path $env:RUNNER_TEMP 'relay-app'
+          $setup = Start-Process $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER',"/DIR=$installDir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Setup failed with exit code $($setup.ExitCode)" }
+          $exe = Join-Path $installDir 'mxouai-relay.exe'
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 60) + 4)
+          $expected = if ('${{ matrix.arch }}' -eq 'arm64') { 0xaa64 } else { 0x8664 }
+          if ($machine -ne $expected) { throw 'Incorrect PE architecture' }
+          foreach ($file in @($installer.FullName, $exe)) {
+            $version = (Get-Item $file).VersionInfo.FileVersion
+            if ($version -notmatch '^2\.0\.15([.+]|$)') { throw "Unexpected version $version" }
+            "$file $version machine=$machine signature=$((Get-AuthenticodeSignature $file).Status)" >> $env:GITHUB_STEP_SUMMARY
+          }
+          if ((Get-Item $exe).VersionInfo.FilePrivatePart -ne 49) { throw 'Incorrect build number' }
+          foreach ($asset in @('servers.json', 'VERSION')) {
+            if ((Get-FileHash (Join-Path $installDir "remote/$asset")).Hash -ne (Get-FileHash "build/remote/$asset").Hash) { throw "Remote manifest mismatch $asset" }
+          }
+          $app = Start-Process (Join-Path $installDir 'mxouai-relay.exe') -PassThru
+          Start-Sleep -Seconds 15
+          if ($app.HasExited) { throw 'The Relay app exited during launch' }
+          Stop-Process -Id $app.Id -Force
+      - uses: actions/upload-artifact@v6
+        with:
+          name: relay-windows-${{ matrix.arch }}
+          if-no-files-found: error
+          path: build/installers/1元中转-*-setup${{ matrix.arch == 'arm64' && '-arm64' || '' }}.exe
+
+  linux:
+    name: Build Linux installer (${{ matrix.arch }})
+    needs: [check, remote]
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ubuntu:20.04
+      options: --dns 8.8.8.8 --dns 1.1.1.1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    steps:
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sed -i 's#http://\(archive\|security\)\.ubuntu\.com#http://azure.archive.ubuntu.com#' /etc/apt/sources.list
+          apt-get update
+          apt-get install -y build-essential ca-certificates curl git jq unzip xz-utils zip file clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxext-dev libxdamage-dev libxfixes-dev libxtst-dev libxrandr-dev liblzma-dev libblkid-dev python3 procps xvfb xauth dbus-x11 zstd
+          git config --global --add safe.directory '*'
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        if: matrix.arch == 'x64'
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Clone Flutter for Linux Arm
+        if: matrix.arch == 'arm64'
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - id: iroh
+        uses: ./.github/actions/bao-iroh-prebuilt
+      - if: steps.iroh.outputs.hit != 'true'
+        uses: ./.github/actions/setup-rust
+      - uses: actions/download-artifact@v7
+        with:
+          name: remote
+          path: build/remote
+      - name: Build and package Relay
+        env:
+          RELAY_CLIENT: 'true'
+        run: |
+          flutter build linux --release --dart-define=RELAY_CLIENT=true
+          sh tool/package_linux_deb.sh --relay
+      - name: Install and launch the packaged app
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get install -y ./build/installers/1元中转-*-linux-*.deb
+          test "$(dpkg-query -W -f='${Version}' mxouai-relay)" = 2.0.15
+          test "$(dpkg-query -W -f='${Architecture}' mxouai-relay)" = "$(dpkg --print-architecture)"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/runtime"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          mkdir -p "$RUNNER_TEMP/relay-data"
+          MXOUAI_DATA_DIR="$RUNNER_TEMP/relay-data" dbus-run-session -- xvfb-run -a /opt/mxouai-relay/mxouai-relay > "$RUNNER_TEMP/relay.log" 2>&1 &
+          pid=$!
+          sleep 15
+          if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/relay.log"; exit 1; fi
+          kill "$pid"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: relay-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          path: build/installers/1元中转-*-linux-*.deb
+
+  collect:
+    name: Collect Windows, Linux and server artifacts for server download
+    needs: [check, remote, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: relay-windows-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: relay-linux-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v7
+        with:
+          name: remote
+          path: remote-assets
+      - name: Verify and collect installers
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          test "$(find dist -maxdepth 1 -name '*.exe' | wc -l)" -eq 2
+          test "$(find dist -maxdepth 1 -name '*.deb' | wc -l)" -eq 2
+          base="dist/MxouaiRelay-${VERSION%%+*}"
+          source="dist/1元中转-${VERSION%%+*}"
+          mv "$source-setup.exe" "$base-windows-x64.exe"
+          mv "$source-setup-arm64.exe" "$base-windows-arm64.exe"
+          mv "$source-linux-amd64.deb" "$base-linux-x64.deb"
+          mv "$source-linux-arm64.deb" "$base-linux-arm64.deb"
+          printf '%s\n' "$VERSION" > dist/relay-version.txt
+          cp remote-assets/servers.json "$base-servers.json"
+          cp remote-assets/VERSION dist/VERSION
+          version=$(cat dist/VERSION)
+          [[ "$version" =~ ^2\.0\.15\.49-[0-9a-f]{12}$ ]]
+          jq -e --arg v "$version" '.version == $v and (.files | length == 7)' remote-assets/servers.json
+          jq -r '.files | to_entries[] | [.key, .value.url, .value.size, .value.sha256] | @tsv' remote-assets/servers.json > entries.tsv
+          while read -r platform url size digest; do
+            file="baocode-server-$platform.gz"
+            test "$url" = "https://dl.mxouai.com/servers/$version/$file"
+            if [[ "$platform" == darwin-* ]]; then continue; fi
+            test "$(stat -c %s "remote-assets/$file")" = "$size"
+            echo "$digest  remote-assets/$file" | sha256sum -c -
+            cp "remote-assets/$file" dist/
+          done < entries.tsv
+          test "$(find dist -name '*.gz' | wc -l)" -eq 5
+          (cd dist && sha256sum * > "${base#dist/}-SHA256SUMS.txt")
+          (cd dist && sha256sum -c MxouaiRelay-2.0.15-SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v6
+        id: packages
+        with:
+          name: relay-windows-linux-2.0.15-49
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Send a short-lived artifact download link encrypted for the distribution host
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ steps.packages.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          export GNUPGHOME=$(mktemp -d)
+          printf '%s' 'mQGNBGsqgxEBDACYKUHEyRGVf6Ie9S7fnw/6irFVCDAuras11MWwdZ6gf+ozM70b5q8nRFDDGO/4HDLi5z4WgFv4SwEzgX0yvgJ9k9yuU/VunpkzRZwnjyReHuuQnvw+11eF/AZ5gKdjbxkTDM0V73zea8Yycc8OvkbFekw26Ml0tKM0qP8dVXLyA5djFnCAUjXJei1QPncWyvD/IAqYzXiVUYpr5F+MjwZTYEqP46hf30u/beI/YhFb7TY1779ep549RJ3e7PI92XM4GUSxOj5iZNfnkhAwV19gf4VVlsOod1XaxkVg7jFxmbNKOK22aVWl2JiCLuzaxP+Hyn0NhlSbYGGab731cHvcSLnrCR9JJxwmlfbj5a5Tskw1YdnJI8+zCRf5abjnnm+E0FKce+hQ1dGlZHfDt1MhTMXqVYHD4SJlgjzTYd14+dLjKejHqX+LQXn9tUxjIgOdiOPsdgEMqxeacr7VdI755S71Lpy1OSRQGocPBCg3Qv2MGwvEmfrPY2udsXwOxCsAEQEAAbQaUmVsYXkgNDkgYXJ0aWZhY3QgZGVsaXZlcnmJAdQEEwEKAD4WIQRu+lK1cA26UpUj4W5F9TiFlzw/+AUCayqDEQIbDQUJAAKjAAULCQgHAgYVCgkICwIEFgIDAQIeAQIXgAAKCRBF9TiFlzw/+MVPC/9mdo45/Ifs2ZwjFdTg5edHZebh7wUW0tQLVaXHfe7zXhvWIL0FZg5NiGL3VaL643bn6ZyYr1OwbKqlUv3uRKmNDxhaBdrjNC0ssaLf01KH9DzwJA1VP+FYb4202DlIhhBUsRoqV69z8bgXhL+jGFBSVTryAboV0C0BK7fWuvo2XVk7kWCgmOaIrOQj+hMrGr5ZOS6L3qEhLVtjD9C8h8AHhUorcNwdfta47S/uKR+wmNk9T3sZr+xHtVaHNJkwCaRRlAsc47zyzmxG0OR9IDdMcc+RdQ6bOkQMMqzF+N42LU36zaL0rkWA+/xPvlHLLeqBmLgbXKXBcPssdpTYnOau3KA09wHt/rumnUUKJi7tBnVhDE0LNKFkyGCIkkFi3kRvfKsPVbm9YWVnpCieO85gK54QJVy77PLSVlRZxPo2+Szye607QLnfs2LKHACCMByTQ6k/Reom2Jprp9Il8V9JlklFgNNCnt/lweHtB1Tmofs3KLfeeZSJuvaFAtko+bQ=' | base64 -d | gpg --batch --import
+          receipt=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" -o /dev/null \
+            -w '%{redirect_url}' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" \
+            | gpg --batch --trust-model always -r 6EFA52B5700DBA529523E16E45F53885973C3FF8 --encrypt | base64 -w0)
+          printf '::notice title=Delivery::relay49-%s-%s\n' "$ARTIFACT" "$receipt"

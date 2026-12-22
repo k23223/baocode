@@ -1,0 +1,130 @@
+name: Relay remote build only
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.47.5
+
+jobs:
+  windows:
+    name: Build the remote server for Windows (${{ matrix.arch }})
+    # Only Windows builds for Windows, each architecture on its own; the
+    # Linux job combines these with the native macOS hashes.
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      # One failing leaves the other building, to be re-run alone.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@v5
+      # Clone Flutter at the release's tag on both Windows architectures:
+      # the archive carries an x64 Dart (so Arm needs a clone) and
+      # subosito/flutter-action fails when Git for Windows lacks `unzip`.
+      - name: Clone Flutter
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch "$env:FLUTTER_VERSION" https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & "$env:RUNNER_TEMP\flutter\bin\flutter.bat" --version
+          # The engine's packages (sky_engine), for pub.
+          & "$env:RUNNER_TEMP\flutter\bin\flutter.bat" precache --windows
+      - id: iroh
+        uses: ./.github/actions/bao-iroh-prebuilt
+      - if: steps.iroh.outputs.hit != 'true'
+        uses: ./.github/actions/setup-rust
+      - name: Build
+        run: dart run tool/build_remote_server.dart --out build/remote-windows --only windows-${{ matrix.arch }}
+      - name: Run it here
+        shell: pwsh
+        run: ./tool/test_remote_server_windows.ps1 build/remote-windows/baocode-server-windows-${{ matrix.arch }} ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: remote-windows-${{ matrix.arch }}
+          if-no-files-found: error
+          path: build/remote-windows/baocode-server-windows-${{ matrix.arch }}
+
+  build:
+    name: Build the remote server
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - uses: ./.github/actions/bao-iroh-prebuilt
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: remote-windows-*
+          merge-multiple: true
+          path: build/remote-windows
+      - name: Build Linux servers and include the two locally built macOS digests
+        run: |
+          dart run tool/build_remote_server.dart --out build/remote --from build/remote-windows
+          python3 -I - <<'PY'
+          import hashlib, json, os, pathlib
+          root = pathlib.Path('build/remote')
+          native = {'darwin-x64': ['85b9db604b57984f00458af32cba521e7b8c925c2f0361154c932749957fc458', 5783616, '87bf49ca00dfb127768571d334a2aaafc31ca4a7fc6ea700e028809b8f387dca'], 'darwin-arm64': ['29ede3574b9ea5c46dababe8be5df7eb00d07e1a075f03fdfa131bf71efbc9e4', 5451903, '5d75645a5cbb5db17581ed20fd6598adebdb939cbcd91dba179c188c85623c8a']}
+          manifest = root / 'servers.json'
+          files = json.loads(manifest.read_text())['files']
+          digests = hashlib.sha256()
+          for platform in ['linux-x64', 'linux-arm64', 'linux-riscv64', 'darwin-x64', 'darwin-arm64', 'windows-x64', 'windows-arm64']:
+              if platform in native:
+                  digest, size, gz_digest = native[platform]
+                  files[platform] = dict(size=size, sha256=gz_digest)
+                  digests.update(bytes.fromhex(digest))
+              else:
+                  digests.update(hashlib.sha256((root / ('baocode-server-' + platform)).read_bytes()).digest())
+          version = '2.0.15.49-' + digests.hexdigest()[:12]
+          for platform, entry in files.items():
+              entry['url'] = f"https://dl.mxouai.com/servers/{version}/baocode-server-{platform}.gz"
+          manifest.write_text(json.dumps(dict(version=version, files=files), indent=2) + '\n')
+          (root / 'VERSION').write_text(version + '\n')
+          PY
+      - id: version
+        run: echo "version=$(cat build/remote/VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: remote
+          if-no-files-found: error
+          path: |
+            build/remote/VERSION
+            build/remote/servers.json
+            build/remote/*.gz
+      - uses: actions/upload-artifact@v6
+        with:
+          name: remote-linux
+          if-no-files-found: error
+          path: |
+            build/remote/VERSION
+            build/remote/baocode-server-linux-*
+            !build/remote/*.gz
+
+  linux:
+    name: Run the remote server on Linux
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          name: remote-linux
+          path: build/remote
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64,riscv64
+      - name: Run it on Linux distributions, in Docker
+        run: |
+          # Artifacts keep no modes.
+          chmod 755 build/remote/baocode-server-linux-*
+          tool/test_remote_server.sh build/remote
