@@ -83,33 +83,60 @@ dart run tool/build_remote_server.dart --out "$WORK/macremote" --only darwin-x64
 
 ## 3. GitHub 只构建 Windows、Linux
 
-本次使用独立构建分支，不占用 GitHub Mac runner。可参考已验证提交 `1552135b224615dc4a439707e695611ae6fe37e3` 的 [客户端及汇总工作流](https://github.com/k23223/baocode/blob/1552135b224615dc4a439707e695611ae6fe37e3/.github/workflows/relay-build-only.yml) 和 [远程组件工作流](https://github.com/k23223/baocode/blob/1552135b224615dc4a439707e695611ae6fe37e3/.github/workflows/relay-build-remote.yml)。**它们是历史模板，不是当前分支上的通用发布命令。** 本次编排脚本也不属于仓库工具，不依赖上次的临时目录。
+使用源码提交自带的[构建和交付工作流](../.github/workflows/relay-build-only.yml)、[组件工作流](../.github/workflows/relay-build-remote.yml)和[交付工具](../tool/relay_ci.py)。**不再从历史 CI 分支复制工作流**。仅推送 `ci/relay-build-*` 专用分支会触发此流程。它不占用 GitHub Mac runner，不发布 Release，不修改下载站。确认当前 Flutter 版本与两份工作流一致，打包文件名与工具约定一致。先跑 `python3 -I -B test/tool/relay_ci_test.py`（完整测试需要 GnuPG，CI 在 Linux 也会运行）。
+
+### 生成本次构建参数
+
+使用服务器新建的非公开 `$STAGE`，将上一步上传的两个 `.gz` 放在 `$STAGE/macremote/`。确认本机与服务器压缩文件 SHA-256 一致，解压后的 SHA-256 与本机原始程序一致。服务器需要 Python 3、GnuPG 2 和 curl。以下命令在 Mac 仓库根目录运行，变量取第 1、2 节已核实的值；服务器暂存路径使用无空格、无特殊字符的绝对路径。
 
 ```bash
+set -euo pipefail
 CI_BRANCH="ci/relay-build-$MARKETING-$BUILD"
-git ls-remote --heads origin "$CI_BRANCH"  # 已存在则另选唯一名称，并同步工作流触发条件
+# 已存在则另选唯一后缀（例如 -r2），不要覆盖。远端查询失败也要停下。
+existing=$(git ls-remote --heads origin "refs/heads/$CI_BRANCH")
+test -z "$existing"
 git worktree add -b "$CI_BRANCH" "$WORK/ci" "$SOURCE"
-# 本地没有历史模板提交时，先 fetch 对应的 ci/relay-build-2.0.15-48 分支并核对 SHA。
-TEMPLATE=1552135b224615dc4a439707e695611ae6fe37e3
-for f in relay-build-only.yml relay-build-remote.yml; do
-  git show "$TEMPLATE:.github/workflows/$f" > "$WORK/ci/.github/workflows/$f"
-done
+scp "$WORK/ci/tool/relay_ci.py" "$HOST:$STAGE/relay_ci.py"
+ssh "$HOST" "cd '$STAGE' && umask 077 && set -C && python3 -I relay_ci.py prepare '$VERSION' macremote '$STAGE/gpg' > relay-build.json"
+scp "$HOST:$STAGE/relay-build.json" "$WORK/ci/.github/relay-build.json"
+(
+  cd "$WORK/ci"
+  jq -e --arg v "$VERSION" 'keys == ["fingerprint","native","public","version"] and .version == $v' .github/relay-build.json
+  jq '{version,native,fingerprint}' .github/relay-build.json
+  git add -- .github/relay-build.json
+  git diff --cached --check
+  git diff --cached --stat
+)
 ```
 
-**推送前逐项替换并审阅：**
+`prepare` 在分发机新建专用密钥目录，生成两天有效的加密密钥，仅导出公钥。核对两项 Darwin 三元组（原始 SHA-256、压缩字节数、压缩 SHA-256）和公钥指纹，专用工作树只能多出 `.github/relay-build.json`。主分支不保存这份临时配置。**私钥、GitHub 令牌、短时链接永远不进入 Git**。检查后，经授权再提交和推送：
 
-1. 更新分支触发器、Flutter 版本、完整版本、Windows 版本正则、DEB 版本、组件版本前缀和正则、校验表及 Artifact 名。对照当前上游打包脚本，不能只改分支名。
-2. 替换两个 Darwin 组件的三元组，替换本次服务器生成的短期 GPG **公钥及指纹**。私钥留在服务器独立目录。不要复用旧公钥、摘要、Run ID、Artifact ID 或短时 URL。
-3. 远程服务先在 Windows 原生构建 x64、ARM64，再在 Linux 构建 x64、ARM64、RISC-V 64。按 [组件构建工具](../tool/build_remote_server.dart) 的平台顺序，合入本机两个 Darwin 原始摘要，计算统一组件版本。`servers.json` 七条 URL 必须指向 `https://dl.mxouai.com/servers/<组件版本>/baocode-server-<平台>.gz`。如重编任一组件，重新汇总并重打所有嵌入该清单的客户端。
-4. Windows 使用 `dart run tool/build_windows.dart --relay --remote-built --arch <架构>`；Linux 设置 `RELAY_CLIENT=true`，执行 `flutter build linux --release --dart-define=RELAY_CLIENT=true` 和 `sh tool/package_linux_deb.sh --relay`。四种架构都要安装、启动并核对产品、版本与架构。禁止将上游 BaoCode 包改名充当 Relay。
-5. 只提交两个构建工作流到专用分支，检查应用源码与 `$SOURCE` 相同。经授权后用 SSH 普通推送 `git -C "$WORK/ci" push origin HEAD:refs/heads/"$CI_BRANCH"`，记录实际 CI SHA 和 Run ID。推送即触发，提前准备好接收端。
+```bash
+set -euo pipefail
+git -C "$WORK/ci" commit -m "ci(relay): build $VERSION for distribution"
+CI_SHA=$(git -C "$WORK/ci" rev-parse HEAD)
+test "$(git -C "$WORK/ci" diff --name-only "$SOURCE" "$CI_SHA")" = .github/relay-build.json
+git -C "$WORK/ci" push origin "HEAD:refs/heads/$CI_BRANCH"
+```
+
+记录本次 `CI_SHA` 和对应的 Actions `RUN_ID`。远程组件先在 Windows 构建 x64、ARM64，再在 Linux 构建 x64、ARM64、RISC-V 64；合入本机两个 Darwin 摘要，按[组件工具](../tool/build_remote_server.dart)的平台顺序生成统一版本。Windows 安装后检查主程序的完整构建号，Linux DEB 包版本用营销版本，四种架构均须安装、核对架构并启动。重编任一组件后，需要重新汇总并重打所有嵌入清单的客户端，禁止将 BaoCode 包改名充当 Relay。
 
 ## 4. 服务器直拉，Mac 只拿元数据
 
-1. 在分发服务器跟踪对应 Run，核对仓库、`head_sha`、各任务结论及安装启动步骤。公开仓库的 Actions 归档也可能匿名下载返回 401。上次由汇总任务以只读 `actions: read` 权限申请该 Artifact 的短时下载地址，用接收公钥加密后放入任务通知；服务器读取对应 Check Run 的通知并在本机解密。不要打印明文链接、传出 GitHub 令牌或把包下载到 Mac。链接过期则为同一份已核实产物重新申请。
-2. 服务器直接下载到新建空目录，核对 GitHub API 的 Artifact ID、名称、大小和 `digest`。再隔离解包，只接受预期名称的普通文件，拒绝路径穿越、重复条目和异常体积。核对包内 SHA-256 表、`relay-version.txt`、PE、DEB 元数据及嵌入的组件清单。任一项不符则停止，不签名。
-3. 本次汇总共 13 个文件：4 个安装包、5 个非 Mac 组件、`VERSION`、`relay-version.txt`、`MxouaiRelay-X.Y.Z-servers.json` 和 `MxouaiRelay-X.Y.Z-SHA256SUMS.txt`。加入 Mac 的 2 个组件后，重新计算七个组件的架构、大小、摘要及统一版本，核对所有 URL。
-4. 仅通过可信 SSH 将版本记录、组件清单、CI 验收记录及四个安装包的大小和摘要带回 Mac。独立对照 GitHub 返回的归档摘要。将 `VERSION` 和改名后的 `servers.json` 放入 `$WORK/macremote`。`--only` 不生成汇总版本文件，此时才能执行 `tool/test_remote_server_macos.sh "$WORK/macremote"`。
+`collect` 只读取四个明确命名的 `relay-{windows,linux}-{x64,arm64}` 及 `remote`，产物为 `relay-bundle-<Run ID>`。`deliver` 独立申请 GitHub 短时链接，以服务器公钥加密，交给当前任务的 Check Run 通知。GitHub 令牌仅在 runner 上以只读权限使用，分发机通过公开 API 验证，不能把下载链接或令牌打印出来。
+
+**接收时机**：看到 `deliver` 开始就执行以下命令。提前准备 `$RUN_ID`（核对仓库、分支和 `CI_SHA`），不要从编译开始就轮询。接收端每 10 秒检查一次，最多约 5 分钟，避免耗尽公开 API 配额。接收目录必须尚不存在；新的尝试使用新的 `OUT`。不要从归档解压目录启动脚本。
+
+```bash
+set -euo pipefail
+OUT="$STAGE/received-1"
+ssh "$HOST" "python3 -I '$STAGE/relay_ci.py' receive k23223/baocode '$RUN_ID' '$CI_SHA' '$CI_BRANCH' '$STAGE/relay-build.json' '$STAGE/gpg' '$OUT'"
+```
+
+- **只重发链接**：交付失败时在该 Run 选择 **Re-run failed jobs**；如果任务成功但链接已过期，只重跑 **Deliver encrypted download link to the distribution host**，在新尝试启动后重新接收。无需重编、重新汇总或推新提交。申请链接时遇到 404、408、429、部分 5xx 或连接错误会有限退避；401、403、410 等立即停止，检查权限、限额或过期情况。不要把匿名 API 限额当作 runner 的错误原因。
+- **汇总失败**：可单独重跑汇总及其下游。若本 Run 已有同名包，按 ID 下载，比对全部文件名和内容；完全一致才复用，不覆盖。来源、摘要、文件或版本不符时停止调查。归档或交付密钥已过期时不要绕过检查，重新准备新构建分支。不要对历史 Run 套用新工作流。
+- **成功标准**：`receive` 检查指定提交、分支、Run、最新交付尝试及四项安装启动，匹配唯一归档 ID、名称、大小和 SHA-256。下载至独立 `archive/`，校验后只在新建的 `github/` 解出预期的 13 个普通文件（4 个安装包、5 个非 Mac 组件、两个版本文件、组件清单和校验表）。核对包内 SHA-256、版本、七平台摘要及 URL 后才写 `jobs.json` 和 `receipt.json`。失败目录不得作为签发输入。
+- **签发前仍须人工复核**：在服务器核对 PE、DEB 元数据、嵌入清单、七个组件实际架构和摘要。Mac 通过可信 SSH 仅取回版本、组件清单、验收记录、四个安装包的大小和摘要，独立核对 GitHub API 归档摘要。将 `VERSION` 和改名后的 `servers.json` 放入 `$WORK/macremote`。`--only` 不生成汇总版本文件，此时才能执行 `tool/test_remote_server_macos.sh "$WORK/macremote"`。
 
 ## 5. 本机封装 Mac 并上传
 
@@ -146,7 +173,13 @@ done
 - **旧版下载**：查旧签名清单的 `platforms`，不要使用指向新版的 `latest`。版本路由只接受 ZIP、EXE、DEB；版本化 DMG 返回 404 是现行路由行为。例：[2.0.14+47 Mac M1 / arm64 ZIP](https://dl.mxouai.com/relay/2.0.14+47/macos-arm64.zip)。
 - **回退**：若切换失败，先检查当前指针和已落盘目录，避免重复激活。持锁核实上一个已签名目标和备份，恢复对应网页，原子切回旧 `public` 指针，再复验公网下载和清单。保留新旧版本包及组件，避免中断在途下载。已升级用户不会自动降级，需发布更高版本修复。
 
-## 最近一次已验证发布：2026-12-21，2.0.15+48
+## 最近一次已验证发布：2026-12-22，2.0.15+49
+
+- 源码 `1yuan@2be84837`，构建 `ci/relay-build-2.0.15-49@37b55ec0`。使用旧工作流：[原 Run](https://github.com/k23223/baocode/actions/runs/51077395315) 首次原生构建与检测成功，汇总上传成功，仅交付链接失败（curl 22，HTTP 状态未知）。后两次重跑的通配符混入旧汇总包，未覆盖首包。通过[单独交付](https://github.com/k23223/baocode/actions/runs/51085312057)重新申请链接。此记录不代表第 3、4 节新流程已经在线运行。
+- 分发机直拉 Artifact `17556529188`，132669732 字节，SHA-256 `e7018adff21c60b715921ac29662106290b58cfd35ea7dbd672dfdc40cab9fbd`。组件 `2.0.15.49-799ccebeaf8d`，正式清单 SHA-256 `354971567a13dfdf03c84ca3ea0a99e2fdfacf3db40b92b4daafea04f7064727`。
+- 四个 Mac 包本机上传；Windows/Linux 四端原生安装启动，Mac ARM 原生、Intel 经 Rosetta 启动。公网 39/39，客户端验签及升级判断 13/13，中英文独立说明已确认上线。未测真实覆盖升级和自动重启，平台签名限制同下。`.relay-2.0.15+48-r2-20c0b3c6` → `.relay-2.0.15+49`，新旧包各 8/8 验证通过。服务器 `stage-2.0.15-49.wWHlzONs` 保留 `release.md`、`backup/`，预告前的旧日志在 `notes/backup/`。
+
+## 历史发布：2026-12-21，2.0.15+48（首次）
 
 | 项目 | 记录 |
 |---|---|
