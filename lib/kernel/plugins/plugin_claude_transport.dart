@@ -3619,8 +3619,19 @@ class PluginClaudeTransport implements ClaudeCodeTransport {
     };
   }
 
+  static const _forwardedExtraTypes = {
+    syncType,
+    legacyAgySyncType,
+    'custom-title',
+    'ai-title',
+  };
+
   Future<PluginStoreChainSnapshot> _readStoreChain() async => (
     chain: List<Map<String, Object?>>.of(_store.chain),
+    extras: [
+      for (final entry in _store.extras)
+        if (_forwardedExtraTypes.contains(entry['type'])) entry,
+    ],
     file: _remoteWorkspace != null ? null : _store.file,
     sessionId: _store.sessionId,
     leaf: _store.leaf,
@@ -3777,9 +3788,19 @@ class PluginClaudeTransport implements ClaudeCodeTransport {
     String subtype,
     Map<String, Object?> request,
   ) async {
+    if (subtype == 'rewind_conversation' ||
+        subtype == 'interrupt' ||
+        subtype == 'cancel_async_message') {
+      await _rawMessageChain.catchError((_) {});
+      if (_closed) return;
+    }
     if (_plugin == null) {
       if (subtype == 'interrupt') {
         _respond(id);
+        return;
+      }
+      if (subtype == 'cancel_async_message') {
+        _respond(id, const {'cancelled': false});
         return;
       }
       if (subtype == 'get_context_usage') {

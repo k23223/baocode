@@ -357,6 +357,16 @@ class ClaudeCodeKernel
   /// and populates earlier worker cards in place.
   SwarmSnapshot? _restoredSwarm;
 
+  /// Whether at least one live `swarm_update` has already arrived in this
+  /// kernel instance, so the resumed-session fallback only evaluates the first
+  /// live snapshot.
+  bool _liveSwarmSeen = false;
+
+  /// UTC timestamp of the first user turn sent in this kernel instance, used
+  /// to distinguish pre-existing swarm history from a swarm newly started
+  /// after resuming a conversation.
+  DateTime? _firstSentAt;
+
   /// Earliest entry UTC timestamp loaded so far, used as the upper bound when
   /// interleaving swarm board posts into an earlier page.
   DateTime? _replayedEarliestUtc;
@@ -411,6 +421,7 @@ class ClaudeCodeKernel
   DateTime? _turnStarted;
   final Map<String, KernelTurn> _sent = {};
   final Set<String> _queued = {};
+  int _rewindingCount = 0;
 
   /// Turns stopped here: the CLI's word that it took one up (sent just
   /// before, it may not have yet) does not start it again.
@@ -743,6 +754,11 @@ class ClaudeCodeKernel
   /// with `send_now`), sparing the tasks in the background, as its init
   /// says (`interrupt_send_now_v1`).
   bool _sendsNow = false;
+
+  /// Whether a plain `interrupt` stops only the running turn and leaves
+  /// background tasks running, as its init says
+  /// (`interrupt_spares_background_v1`).
+  bool _interruptSparesBackground = false;
 
   /// When the usage limit the last turn hit resets (see
   /// [ReportsUsageLimit]): the account's own plan's, or every ChatGPT
@@ -1236,6 +1252,8 @@ class ClaudeCodeKernel
       transport.close();
     }
     _transport = null;
+    _sendsNow = false;
+    _interruptSparesBackground = false;
     _cliWorking = false;
     _releaseWanted = false;
   }
@@ -1419,6 +1437,7 @@ class ClaudeCodeKernel
       }
     }
     _sent[turn.id] = turn;
+    _firstSentAt ??= DateTime.now().toUtc();
     if (_turn != null && _running && _providerKey != _launchedProvider) {
       // Another upstream picked while a turn runs (one retrying a provider
       // out of its usage, say): the message is for it, not for the process
@@ -1491,6 +1510,7 @@ class ClaudeCodeKernel
   /// Gives the CLI the messages held for it, as far as [_holds] lets it: one
   /// waiting there was taken up, or taken back.
   void _release() {
+    if (_rewindingCount > 0) return;
     while (_held.isNotEmpty && !_holds) {
       final MapEntry(key: id, value: ask) = _held.entries.first;
       _held.remove(id);
@@ -1655,13 +1675,19 @@ class ClaudeCodeKernel
         model: usage.model,
       );
     }
-    for (final MapEntry(key: id, value: permission) in _permissions.entries) {
+    for (final MapEntry(key: id, value: permission) in [
+      ..._permissions.entries,
+    ]) {
+      if (_interruptSparesBackground &&
+          permission.request?['agent_id'] != null) {
+        continue;
+      }
+      _permissions.remove(id);
       emit(InteractionResolved(nextSeq, id));
       if (permission.sdk case final sdk? when !sdk.isCompleted) {
         sdk.complete(null);
       }
     }
-    _permissions.clear();
     // Stopped too: its work folds all the same (the session file tells it
     // was stopped). Unprompted turns have no prompt uuid in the session file,
     // so key them by the final assistant message's uuid instead — unless they
@@ -1887,6 +1913,8 @@ class ClaudeCodeKernel
     String? lastSeen,
   }) {
     final rewound = Completer<bool>();
+    final queuedAtRequest = [..._queued];
+    _rewindingCount++;
     _writes = _writes
         .then(
           (_) => _request('rewind_conversation', {
@@ -1905,6 +1933,14 @@ class ClaudeCodeKernel
               'rewind_conversation',
               '${response['error'] ?? response['reason'] ?? 'turned down'}',
             );
+          }
+          final qIdx = queuedAtRequest.indexOf(itemId);
+          final dropped = qIdx >= 0
+              ? queuedAtRequest.sublist(qIdx)
+              : queuedAtRequest;
+          for (final id in dropped) {
+            _queued.remove(id);
+            _held.remove(id);
           }
           final at = _turnKernels.indexWhere((t) => t.promptId == itemId);
           if (at >= 0) _turnKernels.removeRange(at, _turnKernels.length);
@@ -1930,6 +1966,10 @@ class ClaudeCodeKernel
             ),
           );
           rewound.complete(false);
+        })
+        .whenComplete(() {
+          if (_rewindingCount > 0) _rewindingCount--;
+          if (!_disposed) _release();
         });
     return rewound.future;
   }
@@ -2026,6 +2066,9 @@ class ClaudeCodeKernel
   @override
   void moveToBackground(String toolUseId) =>
       _tell('background_tasks', {'tool_use_id': toolUseId});
+
+  @override
+  bool get interruptStopsBackgroundTasks => !_interruptSparesBackground;
 
   // --- MCP servers ------------------------------------------------------------------
 
@@ -2493,9 +2536,12 @@ class ClaudeCodeKernel
         _reportedModel = message['model'] as String?;
         // Started again on the model picked, not on the one in its place.
         if (_reportedModel != _fallback) _fallback = null;
-        _sendsNow = (message['capabilities'] as List? ?? const []).contains(
-          'interrupt_send_now_v1',
-        );
+        if (message['capabilities'] case final List<Object?> capabilities) {
+          _sendsNow = capabilities.contains('interrupt_send_now_v1');
+          _interruptSparesBackground = capabilities.contains(
+            'interrupt_spares_background_v1',
+          );
+        }
         if (message.containsKey('effort')) {
           _appliedEffort = message['effort'] as String?;
         }
@@ -2580,6 +2626,20 @@ class ClaudeCodeKernel
       case 'system' when message['subtype'] == 'swarm_update':
         if (message['swarm'] case final Map<Object?, Object?> raw) {
           final snapshot = SwarmSnapshot.fromJson(raw.cast<String, Object?>());
+          if (!_liveSwarmSeen &&
+              _context.resume != null &&
+              _restoredSwarm == null) {
+            if (_firstSentAt case final firstSentAt?) {
+              final cutoff = firstSentAt.subtract(const Duration(seconds: 5));
+              if (_translator.recordSwarmHistoryBefore(snapshot, cutoff)) {
+                _restoredSwarm = snapshot;
+              }
+            } else {
+              _restoredSwarm = snapshot;
+              _translator.recordSwarmHistory(snapshot);
+            }
+          }
+          _liveSwarmSeen = true;
           _translator.applySwarm(snapshot);
           emit(SwarmReported(nextSeq, snapshot));
         }
@@ -4166,6 +4226,12 @@ class ClaudeCodeKernel
   // --- Options ------------------------------------------------------------------------
 
   void _applyInitialize(Map<String, Object?> response) {
+    if (response['capabilities'] case final List<Object?> capabilities) {
+      _sendsNow = capabilities.contains('interrupt_send_now_v1');
+      _interruptSparesBackground = capabilities.contains(
+        'interrupt_spares_background_v1',
+      );
+    }
     // Claude Code's own models are those it lists set up as the user has
     // it: one on a provider lists what the provider's names stand in for.
     final own = _launchedProvider.isEmpty;

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../../chat/chat_models.dart';
 import '../../chat/compaction_text.dart';
 import '../../l10n/l10n.dart';
+import '../../platform/native_path.dart' show fileUriToPath;
 import '../../swarm/swarm_model.dart';
 import '../kernel_event.dart';
 import '../kernel_types.dart';
@@ -3080,6 +3081,53 @@ class ClaudeTranslator {
     }
   }
 
+  /// Records the high-water mark only for historical posts and idle workers in
+  /// [snapshot] that predate [cutoff].
+  ///
+  /// Used as a fallback on resumed sessions when replay could not restore the
+  /// swarm snapshot and the user already sent a new turn before the first live
+  /// `swarm_update` arrived: pre-existing posts older than [cutoff] are not
+  /// re-emitted at the bottom, while posts from a newly started swarm (or
+  /// fresh replies posted after [cutoff]) still render live.
+  ///
+  /// Returns `true` when [snapshot] contained at least one message strictly
+  /// older than [cutoff].
+  bool recordSwarmHistoryBefore(SwarmSnapshot snapshot, DateTime cutoff) {
+    final cutoffUtc = cutoff.toUtc();
+    var hasHistoricalMessage = false;
+    final latestMsgTimeByMember = <String, DateTime>{};
+    for (final msg in snapshot.messages) {
+      final ts = msg.timestamp?.toUtc();
+      if (ts == null) continue;
+      final prev = latestMsgTimeByMember[msg.agent];
+      if (prev == null || ts.isAfter(prev)) {
+        latestMsgTimeByMember[msg.agent] = ts;
+      }
+      if (msg.isBrief) {
+        for (final target in msg.mentions) {
+          final targetPrev = latestMsgTimeByMember[target];
+          if (targetPrev == null || ts.isAfter(targetPrev)) {
+            latestMsgTimeByMember[target] = ts;
+          }
+        }
+      }
+      if (ts.isBefore(cutoffUtc)) {
+        hasHistoricalMessage = true;
+        if (msg.seq > _swarmHistoryMaxSeq) _swarmHistoryMaxSeq = msg.seq;
+      }
+    }
+    if (!hasHistoricalMessage) return false;
+    for (final member in snapshot.members) {
+      if (member.role == SwarmMemberRole.coordinator) continue;
+      final workerId = '$swarmWorkerPrefix${member.name}';
+      if (_agents.containsKey(workerId)) continue;
+      final latestTs = latestMsgTimeByMember[member.name];
+      if (latestTs != null && !latestTs.isBefore(cutoffUtc)) continue;
+      _swarmHistoryWorkers.add(member.name);
+    }
+    return true;
+  }
+
   /// Emits a single non-brief worker board post into the main conversation if
   /// not already emitted.
   bool emitSwarmMessage(String swarmId, SwarmMessage msg) {
@@ -3888,19 +3936,50 @@ class ClaudeTranslator {
   }
 
   static final _imageSaved = RegExp(r'^\s*\[Image: source: ([^\]\n]*)\]\s*$');
+  static final _offloadedResource = RegExp(
+    r'^\s*\[Resource offloaded to (file://[^\]\n]+)\]\s*$',
+  );
+  static final _offloadedImageExt = RegExp(
+    r'\.(?:png|jpe?g|gif|webp|bmp)$',
+    caseSensitive: false,
+  );
 
-  /// Where the CLI saved the pictures in a tool's result (see
-  /// [_withoutImageSaved]).
-  static List<String> _savedImages(Object? content) => [
-    if (content is List)
-      for (final block in content.map(_map))
-        if (block['text'] case final String text
-            when text.contains('[Image: source: '))
-          for (final line in text.split('\n'))
-            if (_imageSaved.firstMatch(line)?[1]?.trim() case final path?
-                when path.isNotEmpty)
-              path,
-  ];
+  /// Where the CLI (or Antigravity's offloaded resources) saved the pictures
+  /// in a tool's result (see [_withoutImageSaved]).
+  static List<String> _savedImages(Object? content) {
+    final texts = switch (content) {
+      final String text => [text],
+      final List<Object?> blocks => [
+        for (final block in blocks.map(_map))
+          if (block['text'] case final String text) text,
+      ],
+      _ => const <String>[],
+    };
+    final out = <String>[];
+    for (final text in texts) {
+      final hasSaved = text.contains('[Image: source: ');
+      final hasOffloaded = text.contains('[Resource offloaded to file://');
+      if (!hasSaved && !hasOffloaded) continue;
+      for (final line in text.split('\n')) {
+        if (hasSaved) {
+          if (_imageSaved.firstMatch(line)?[1]?.trim() case final path?
+              when path.isNotEmpty) {
+            out.add(path);
+            continue;
+          }
+        }
+        if (hasOffloaded) {
+          if (_offloadedResource.firstMatch(line)?[1]?.trim() case final uri?) {
+            final path = fileUriToPath(uri);
+            if (path != null && _offloadedImageExt.hasMatch(path)) {
+              out.add(path);
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
 
   /// The pictures in a tool's result: as the CLI has them (an MCP tool's
   /// made image blocks), or as the tool gave them.

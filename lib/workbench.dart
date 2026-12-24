@@ -222,6 +222,33 @@ class Workbench extends StatefulWidget {
     this.window,
   });
 
+  /// Maps the chat layout and visibility state to the horizontal ambient glow
+  /// arrangement. Falls back to a balanced left/right mirror when the shared
+  /// side panel is not shown side by side, and keeps the default layout in IDE
+  /// mode.
+  static OpticalBackdropArrangement resolveBackdropArrangement({
+    required ChatLayout layout,
+    required bool sharedSidePanelVisible,
+    bool showsIde = false,
+  }) {
+    if (showsIde) return OpticalBackdropArrangement.sidebarChatPanel;
+    if (!sharedSidePanelVisible) {
+      return layout.sidebarAtRight
+          ? OpticalBackdropArrangement.panelChatSidebar
+          : OpticalBackdropArrangement.sidebarChatPanel;
+    }
+    return switch (layout) {
+      ChatLayout.sidebarChatPanel =>
+        OpticalBackdropArrangement.sidebarChatPanel,
+      ChatLayout.sidebarPanelChat =>
+        OpticalBackdropArrangement.sidebarPanelChat,
+      ChatLayout.panelChatSidebar =>
+        OpticalBackdropArrangement.panelChatSidebar,
+      ChatLayout.chatPanelSidebar =>
+        OpticalBackdropArrangement.chatPanelSidebar,
+    };
+  }
+
   final Workspace workspace;
 
   /// The app's windows; none under test, where the IDE shows in this one.
@@ -545,6 +572,19 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
 
   /// The sidebar at the window's right (see [ChatLayout]).
   bool get _sidebarAtRight => _layout.sidebarAtRight;
+
+  OpticalBackdropArrangement get _backdropArrangement =>
+      Workbench.resolveBackdropArrangement(
+        layout: _layout,
+        sharedSidePanelVisible:
+            _sidePanelShown &&
+            !_sidePanelHidden &&
+            !_sidePanelGaveWay &&
+            !_replacingChat &&
+            !_narrow &&
+            !_panesSidePanels,
+        showsIde: _showsIde,
+      );
 
   /// The title bars' toggles follow it (not its width, as it is dragged).
   /// Asked for where it had given way, or with no room for it and the
@@ -3204,10 +3244,15 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
                       Expanded(child: _buildContent(narrow)),
                     ],
                   );
-                  if (!WindowControls.drawsHeader || _showsIde) return column;
+                  if (!WindowControls.drawsHeader) return column;
                   return ColoredBox(
-                    color: AppColors.sidebarSurface,
-                    child: OpticalAmbientBackdrop(child: column),
+                    color: _showsIde
+                        ? IdeModernUI.shell
+                        : AppColors.sidebarSurface,
+                    child: OpticalAmbientBackdrop(
+                      arrangement: _backdropArrangement,
+                      child: column,
+                    ),
                   );
                 },
               ),
@@ -3518,6 +3563,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     return ColoredBox(
       color: AppColors.sidebarSurface,
       child: OpticalAmbientBackdrop(
+        arrangement: _backdropArrangement,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -3640,6 +3686,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     return ColoredBox(
       color: AppColors.sidebarSurface,
       child: OpticalAmbientBackdrop(
+        arrangement: _backdropArrangement,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

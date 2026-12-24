@@ -484,6 +484,9 @@ class PluginKernel
   }
 
   @override
+  bool get interruptStopsBackgroundTasks => true;
+
+  @override
   Future<bool> cancelQueued(String turnId) async {
     if (_disposed || !_created) return false;
     try {
@@ -820,6 +823,7 @@ class PluginKernel
                 if (handler == null || _disposed) {
                   return Future.value((
                     chain: const <Map<String, Object?>>[],
+                    extras: const <Map<String, Object?>>[],
                     file: null,
                     sessionId: null,
                     leaf: null,
