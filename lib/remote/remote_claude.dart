@@ -207,12 +207,14 @@ Future<ClaudeCodeTransport> _startRemotePlugin(
     instructions: mergedInstructions,
     ownPrompt: launch.ownPrompt,
     approvesAll: launch.approvesAll,
+    noQuestions: launch.noQuestions,
     models: launch.models,
     additionalModels: launch.additionalModels,
     sdkServers: launch.sdkServers,
     tools: const [],
     userServers: launch.tools == null ? true : launch.userServers,
     allowed: launch.allowed,
+    disallowedTools: launch.disallowedTools,
     switches: launch.switches,
   );
 

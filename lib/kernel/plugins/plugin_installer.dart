@@ -46,6 +46,7 @@ class PluginInstaller {
     HttpClient Function()? client,
     CommandRunner? runner,
     Future<Map<String, String>> Function()? environment,
+    Future<Map<String, String>> Function()? proxyEnvironment,
     String githubApiBaseUrl = 'https://api.github.com',
     String githubCodeloadBaseUrl = 'https://codeload.github.com',
     AppVersion? appVersion,
@@ -59,6 +60,7 @@ class PluginInstaller {
        _client = client ?? _proxiedClient,
        _runner = runner ?? const ProcessCommandRunner(),
        _environment = environment ?? ClaudeEnvironment.of,
+       _proxyEnvironment = proxyEnvironment ?? NetworkProxy.instance.environment,
        _githubApiBaseUrl = _stripTrailingSlash(githubApiBaseUrl),
        _githubCodeloadBaseUrl = _stripTrailingSlash(githubCodeloadBaseUrl),
        _appVersion = appVersion ?? currentAppVersion,
@@ -81,6 +83,7 @@ class PluginInstaller {
   final HttpClient Function() _client;
   final CommandRunner _runner;
   final Future<Map<String, String>> Function() _environment;
+  final Future<Map<String, String>> Function() _proxyEnvironment;
   final String _githubApiBaseUrl;
   final String _githubCodeloadBaseUrl;
   final AppVersion _appVersion;
@@ -599,7 +602,7 @@ class PluginInstaller {
       repoUrl,
       repoDir,
     ];
-    final env = await _safeEnvironment();
+    final env = await _safeCommandEnvironment();
     final result = await _runner
         .run('git', args, environment: env)
         .timeout(timeout);
@@ -639,7 +642,7 @@ class PluginInstaller {
     await workspace.create(recursive: true);
     await File(p.join(workspace.path, 'package.json'))
         .writeAsString('{"private":true}\n', flush: true);
-    final env = await _safeEnvironment();
+    final env = await _safeCommandEnvironment();
     final result = await _runner
         .run(
           bun.executable,
@@ -688,7 +691,7 @@ class PluginInstaller {
   }) async {
     final bun = await _ensureRuntime(onProgress: onProgress);
     onProgress?.call('dependencies', null);
-    final env = await _safeEnvironment();
+    final env = await _safeCommandEnvironment();
     final result = await _runner
         .run(
           bun.executable,
@@ -947,6 +950,20 @@ class PluginInstaller {
     } on Object {
       return Platform.environment;
     }
+  }
+
+  Future<Map<String, String>> _safeProxyEnvironment() async {
+    try {
+      return await _proxyEnvironment();
+    } on Object {
+      return const {};
+    }
+  }
+
+  Future<Map<String, String>> _safeCommandEnvironment() async {
+    final base = await _safeEnvironment();
+    final proxy = await _safeProxyEnvironment();
+    return proxy.isEmpty ? base : {...base, ...proxy};
   }
 
   static final _npmPackageNamePattern = RegExp(

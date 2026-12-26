@@ -79,7 +79,7 @@ const mcpEnv: Record<string, string> = {};
 for (const [k, v] of Object.entries(process.env)) {
   if (k.startsWith("BAOCODE_MCP_") && typeof v === "string") mcpEnv[k] = v;
 }
-appendFileSync(logFile, JSON.stringify({ argv: args, mcpEnv }) + "\\n");
+appendFileSync(logFile, JSON.stringify({ argv: args, mcpEnv, httpsProxy: process.env.HTTPS_PROXY ?? "" }) + "\\n");
 
 function send(msg: unknown) {
   process.stdout.write(JSON.stringify(msg) + "\\n");
@@ -319,8 +319,11 @@ describe("@baocode/kernel-codex", () => {
     expect(pkg.baocode.id).toBe("codex");
     expect(pkg.baocode.icon).toEqual({ svg: "./icon.svg" });
     expect(existsSync(resolve(PKG_DIR, pkg.baocode.entry))).toBe(true);
-    expect(pkg.baocode.configSchema.sandboxMode.type).toBe("enum");
-    expect(pkg.baocode.configSchema.approvalPolicy.type).toBe("enum");
+    expect(pkg.baocode.configSchema.sandboxMode).toBeUndefined();
+    expect(pkg.baocode.configSchema.approvalPolicy).toBeUndefined();
+    expect(pkg.baocode.configSchema.binaryPath.type).toBe("string");
+    expect(pkg.baocode.configSchema.contextWindow.type).toBe("number");
+    expect(pkg.baocode.configSchema.extraArgs.type).toBe("string");
   });
 
   test("checkHealth reports missing binary and fake executable cleanly", async () => {
@@ -345,8 +348,6 @@ describe("@baocode/kernel-codex", () => {
     const host = makeHost({
       config: {
         binaryPath: fake,
-        sandboxMode: "workspace-write",
-        approvalPolicy: "untrusted",
         extraArgs: "--enable foo",
       },
     });
@@ -453,7 +454,7 @@ describe("@baocode/kernel-codex", () => {
       .map((line) => JSON.parse(line));
     expect(logged[0].argv).toEqual(["app-server", "--stdio", "--enable", "foo"]);
     const turnStart = logged.find((m) => m.method === "turn/start");
-    expect(turnStart.params.approvalPolicy).toBe("untrusted");
+    expect(turnStart.params.approvalPolicy).toBe("on-request");
     expect(turnStart.params.sandboxPolicy.type).toBe("workspaceWrite");
     expect(turnStart.params.effort).toBe("high");
     expect(turnStart.params.input).toEqual([
@@ -1133,8 +1134,6 @@ while (true) {
       host: makeHost({
         config: {
           binaryPath: fake,
-          sandboxMode: "danger-full-access",
-          approvalPolicy: "on-request",
         },
       }),
       emit,
@@ -1515,7 +1514,7 @@ while (true) {
       instanceId: "inst-codex-bypass",
       cwd: dir,
       settings: { mode: "agent", permission: "bypassPermissions" },
-      host: makeHost({ config: { binaryPath: fake, sandboxMode: "workspace-write" } }),
+      host: makeHost({ config: { binaryPath: fake } }),
       emit,
       async beforeEdit() {},
       async afterEdit() {},
@@ -1542,7 +1541,7 @@ while (true) {
     };
     const turnStarts = log.filter((m) => m.method === "turn/start");
     expect(turnStarts[0].params.approvalPolicy).toEqual(expectedGranular);
-    expect(turnStarts[0].params.sandboxPolicy.type).toBe("workspaceWrite");
+    expect(turnStarts[0].params.sandboxPolicy.type).toBe("dangerFullAccess");
     expect(turnStarts[1].params.approvalPolicy).toBe("never");
     expect(turnStarts[1].params.sandboxPolicy.type).toBe("readOnly");
 
@@ -1563,5 +1562,54 @@ while (true) {
       _meta: null,
     });
     expect(log.find((m) => m.id === 8004)?.result).toEqual({ decision: "decline" });
+  });
+
+  test("recycles idle Codex app-server when proxyEnv changes via onConfigUpdated", async () => {
+    const dir = makeTempDir();
+    const logFile = join(dir, "codex-proxy.jsonl");
+    const fake = writeFakeCodex(dir, logFile, { autoCompleteTurns: true });
+
+    const listeners = new Set<(u: { config: Record<string, unknown>; secrets: Record<string, string>; proxyEnv: Record<string, string> }) => void>();
+    const host = makeHost({
+      config: { binaryPath: fake },
+      proxyEnv: { HTTPS_PROXY: "http://127.0.0.1:7890" },
+      env: { ...process.env, HTTPS_PROXY: "http://127.0.0.1:7890" },
+      onConfigUpdated(cb) {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+    });
+    const emit = createSessionEmitter(() => {}, () => {});
+    const session = await plugin.createSession({
+      instanceId: "codex-proxy-1",
+      cwd: dir,
+      settings: {},
+      host,
+      emit,
+      async beforeEdit() {},
+      async afterEdit() {},
+    } as never);
+
+    await session.send({ id: "t1", text: "hi" }, emit);
+
+    host.proxyEnv = { HTTPS_PROXY: "http://127.0.0.1:9999" };
+    host.env = { ...host.env, HTTPS_PROXY: "http://127.0.0.1:9999" };
+    for (const cb of listeners) {
+      cb({ config: host.config, secrets: host.secrets, proxyEnv: host.proxyEnv });
+    }
+    await new Promise((r) => setTimeout(r, 80));
+
+    await session.send({ id: "t2", text: "hi again" }, emit);
+    await session.dispose!();
+
+    const entries = readFileSync(logFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as { argv?: string[]; httpsProxy?: string })
+      .filter((e) => Array.isArray(e.argv));
+    expect(entries.map((e) => e.httpsProxy)).toEqual([
+      "http://127.0.0.1:7890",
+      "http://127.0.0.1:9999",
+    ]);
   });
 });

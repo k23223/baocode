@@ -1649,6 +1649,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'changes': 'Checked the changes of',
       'list': 'Listed the conversations',
       'models': 'Checked the models',
+      'merge': 'Merged',
       'other': 'Coordinated',
     });
     return '$_temp0';
@@ -1665,6 +1666,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'changes': 'Checking the changes of',
       'list': 'Listing the conversations',
       'models': 'Checking the models',
+      'merge': 'Merging',
       'other': 'Coordinating',
     });
     return '$_temp0';
@@ -1976,7 +1978,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sidebarExpandAll => 'Expand All';
 
   @override
-  String get sidebarAttentionTitle => 'Recent attention';
+  String get sidebarAttentionTitle => 'Priority';
 
   @override
   String get sidebarAttentionNeedsYou => 'Needs attention';
@@ -2001,6 +2003,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sidebarAttentionNewReply => 'New reply';
+
+  @override
+  String get sidebarAttentionSearchPlaceholder => 'Search conversations…';
+
+  @override
+  String get sidebarAttentionFilterAll => 'All';
+
+  @override
+  String get sidebarAttentionNoMatch => 'No matching conversations';
 
   @override
   String get sidebarNoMatchingAgents => 'No matching agents';
@@ -2700,6 +2711,108 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolAccessedMcpResource => 'Accessed MCP resource';
 
   @override
+  String get toolCheckingSwarmStatus => 'Checking swarm status';
+
+  @override
+  String get toolCheckedSwarmStatus => 'Checked swarm status';
+
+  @override
+  String get toolAddingSwarmWorker => 'Adding swarm worker';
+
+  @override
+  String get toolAddedSwarmWorker => 'Added swarm worker';
+
+  @override
+  String get toolRemovingSwarmWorker => 'Removing swarm worker';
+
+  @override
+  String get toolRemovedSwarmWorker => 'Removed swarm worker';
+
+  @override
+  String get toolSwitchingWorkerModel => 'Switching worker model';
+
+  @override
+  String get toolSwitchedWorkerModel => 'Switched worker model';
+
+  @override
+  String get toolListingSwarmModels => 'Listing swarm models';
+
+  @override
+  String get toolListedSwarmModels => 'Listed swarm models';
+
+  @override
+  String get toolNamingSwarm => 'Naming swarm';
+
+  @override
+  String get toolNamedSwarm => 'Named swarm';
+
+  @override
+  String get toolUpdatingSwarmChannel => 'Updating swarm channel';
+
+  @override
+  String get toolUpdatedSwarmChannel => 'Updated swarm channel';
+
+  @override
+  String get toolRunningSwarm => 'Running swarm';
+
+  @override
+  String get toolSwarm => 'Swarm';
+
+  @override
+  String get toolReadingSwarmBoard => 'Reading swarm board';
+
+  @override
+  String get toolReadSwarmBoard => 'Read swarm board';
+
+  @override
+  String get toolWaitingSwarmBoard => 'Waiting on swarm board';
+
+  @override
+  String get toolWaitedSwarmBoard => 'Waited on swarm board';
+
+  @override
+  String get toolReadingBoard => 'Reading board';
+
+  @override
+  String get toolReadBoard => 'Read board';
+
+  @override
+  String get toolCheckingTeamStatus => 'Checking team status';
+
+  @override
+  String get toolCheckedTeamStatus => 'Checked team status';
+
+  @override
+  String get toolNamingBoard => 'Naming board';
+
+  @override
+  String get toolNamedBoard => 'Named board';
+
+  @override
+  String get toolPausingMember => 'Pausing';
+
+  @override
+  String get toolPausedMember => 'Paused';
+
+  @override
+  String get toolResumingMember => 'Resuming';
+
+  @override
+  String get toolResumedMember => 'Resumed';
+
+  @override
+  String get toolStoppingWorker => 'Stopping worker';
+
+  @override
+  String get toolStoppedWorker => 'Stopped worker';
+
+  @override
+  String get toolManagingTeam => 'Managing team';
+
+  @override
+  String get toolManagedTeam => 'Managed team';
+
+  @override
   String get goalAdopt => 'Set as goal';
 
   @override
@@ -2873,6 +2986,17 @@ class AppLocalizationsEn extends AppLocalizations {
       locale: localeName,
       other: 'used $count tools',
       one: 'used 1 tool',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String stepsMessaged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'exchanged $count messages',
+      one: 'exchanged 1 message',
     );
     return '$_temp0';
   }
@@ -3058,6 +3182,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get activityPlanning => 'Planning next move';
+
+  @override
+  String get activityRetrying => 'Retrying request';
+
+  @override
+  String get activityRunningTool => 'Running tool';
+
+  @override
+  String get activityWaitingSubagent => 'Waiting for subagent';
 
   @override
   String get activityMusings =>
@@ -3563,6 +3696,48 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get stopConfirmStop => 'Stop';
+
+  @override
+  String get stopConfirmOrchestratorMessage =>
+      'Stop all running orchestrator members?';
+
+  @override
+  String stopConfirmOrchestratorDetail(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count orchestrator members are still running. You can resume them later.',
+      one: '1 orchestrator member is still running. You can resume it later.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String stopConfirmOrchestratorAndBackgroundDetail(
+    int orchestratorCount,
+    int backgroundCount,
+  ) {
+    String _temp0 = intl.Intl.pluralLogic(
+      orchestratorCount,
+      locale: localeName,
+      other: '$orchestratorCount orchestrator members',
+      one: '1 orchestrator member',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      backgroundCount,
+      locale: localeName,
+      other: '$backgroundCount background tasks',
+      one: '1 background task',
+    );
+    return '$_temp0 and $_temp1 will stop too.';
+  }
+
+  @override
+  String get stopConfirmOrchestratorStop => 'Stop All';
+
+  @override
+  String get composerStopOrchestrator => 'Stop all orchestrator members';
 
   @override
   String get tabClose => 'Close';
@@ -8520,7 +8695,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceSettingsWordWrapDescription =>
-      'Wraps long lines at the editor\'s width, in every editor. An editor\'s context menu and the Command Palette (Toggle Word Wrap) switch it too. Files of more than 5,000 lines are not wrapped.';
+      'Wraps long lines at the editor\'s width, in every editor. An editor\'s context menu and the Command Palette (Toggle Word Wrap) switch it too.';
 
   @override
   String get appearanceSettingsCodeMinimap => 'Code Minimap';
@@ -13549,7 +13724,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ustatKeywords =>
-      'usage statistics tokens cache calls cost dashboard upstream model';
+      'usage statistics tokens cache calls cost dashboard upstream model raw content';
 
   @override
   String get ustatAll => 'All';
@@ -14304,20 +14479,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Count Claude Code\'s requests beside the conversation (suggesting the next prompt, naming the conversation, summing up a web page) in the charts and totals. They are kept either way.';
 
   @override
-  String get ustatTrace => 'Debug capture';
+  String get ustatTrace => 'Raw content';
 
   @override
   String get ustatTraceDescription =>
-      'Also keep every request to a custom upstream whole: as Claude Code sent it, as it went to the upstream, the upstream\'s raw answer and what went back; of Claude Code\'s own models, only their answers. Keys are masked. Takes a lot of space: turn it off when done.';
+      'Keep the raw content of each request: for custom upstreams, the original request, what was sent upstream, the upstream\'s raw response, and what went back; for Claude Code\'s own models, only their answers. Keys are masked. Uses noticeable disk space; clear below or turn off anytime.';
 
   @override
-  String get ustatTraceTitle => 'Raw exchange';
+  String get ustatTraceTitle => 'Raw content';
 
   @override
   String get ustatTraceLoading => 'Reading…';
 
   @override
-  String get ustatTraceGone => 'The raw exchange was cleared.';
+  String get ustatTraceGone => 'The raw content was cleared.';
 
   @override
   String get ustatTraceNone =>
@@ -14376,15 +14551,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String ustatSpaceTraces(String size, int count) {
-    return '; raw exchanges $size ($count)';
+    return '; raw content $size ($count)';
   }
 
   @override
-  String get ustatClearTraces => 'Clear the raw exchanges only';
+  String get ustatClearTraces => 'Clear raw content only';
 
   @override
   String get ustatClearTracesDetail =>
-      'The calls stay; their raw requests and answers are deleted from this computer.';
+      'The calls stay; their raw content is deleted from this computer.';
 
   @override
   String get ustatColumnTotal => 'Total';
@@ -16047,4 +16222,67 @@ class AppLocalizationsEn extends AppLocalizations {
   String stashListHint(String modifier) {
     return '$modifier-click to select multiple · Click status to mark done · Drag to reference';
   }
+
+  @override
+  String get orchestratorSavedModesHeading => 'Saved orchestrator modes';
+
+  @override
+  String orchestratorSavedModesCount(int count) {
+    return '$count';
+  }
+
+  @override
+  String get orchestratorEditModeAction => 'Edit';
+
+  @override
+  String get orchestratorEditModeTooltip =>
+      'Adjust this orchestrator mode in chat';
+
+  @override
+  String get orchestratorDeleteModeTooltip => 'Delete this orchestrator mode';
+
+  @override
+  String orchestratorDeleteModeConfirm(String name) {
+    return 'Delete orchestrator mode \"$name\"?';
+  }
+
+  @override
+  String get orchestratorDeleteModeDetail =>
+      'This cannot be undone. Existing conversations are not affected.';
+
+  @override
+  String get orchestratorCreateModeAction => 'New orchestrator mode…';
+
+  @override
+  String get orchestratorDesigningMode => 'Design Mode';
+
+  @override
+  String get orchestratorDesignPlaceholderEmpty =>
+      'Describe how you want the team split, or ask AI to propose one for this repo…';
+
+  @override
+  String get orchestratorDesignPlaceholderRefine =>
+      'Tell AI how to adjust roles, models, or rules…';
+
+  @override
+  String get orchestratorWarRoomPlaceholder =>
+      'Message the coordinator, or use @member to speak directly to a teammate…';
+
+  @override
+  String get orchestratorTeamMembersLabel => 'Team:';
+
+  @override
+  String get orchestratorTeamBarHint => 'Click a member to @mention';
+
+  @override
+  String get orchestratorChimeInLabel => 'Direct to:';
+
+  @override
+  String get orchestratorCoordinatorName => 'Coordinator';
+
+  @override
+  String get orchestratorFallbackActive => 'fallback';
+
+  @override
+  String get orchestratorExitDesignAction => 'Exit design';
 }

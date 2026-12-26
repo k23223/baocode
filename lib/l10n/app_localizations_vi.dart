@@ -1675,6 +1675,7 @@ class AppLocalizationsVi extends AppLocalizations {
       'changes': 'Đã kiểm tra thay đổi của',
       'list': 'Đã liệt kê các cuộc trò chuyện',
       'models': 'Đã kiểm tra các mô hình',
+      'merge': 'Đã hợp nhất',
       'other': 'Đã điều phối',
     });
     return '$_temp0';
@@ -1691,6 +1692,7 @@ class AppLocalizationsVi extends AppLocalizations {
       'changes': 'Đang kiểm tra thay đổi của',
       'list': 'Đang liệt kê các cuộc trò chuyện',
       'models': 'Đang kiểm tra các mô hình',
+      'merge': 'Đang hợp nhất',
       'other': 'Đang điều phối',
     });
     return '$_temp0';
@@ -2008,7 +2010,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get sidebarExpandAll => 'Mở rộng tất cả';
 
   @override
-  String get sidebarAttentionTitle => 'Hoạt động cần chú ý gần đây';
+  String get sidebarAttentionTitle => 'Ưu tiên';
 
   @override
   String get sidebarAttentionNeedsYou => 'Cần chú ý';
@@ -2033,6 +2035,15 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get sidebarAttentionNewReply => 'Phản hồi mới';
+
+  @override
+  String get sidebarAttentionSearchPlaceholder => 'Tìm cuộc trò chuyện…';
+
+  @override
+  String get sidebarAttentionFilterAll => 'Tất cả';
+
+  @override
+  String get sidebarAttentionNoMatch => 'Không có cuộc trò chuyện phù hợp';
 
   @override
   String get sidebarNoMatchingAgents => 'Không có agent phù hợp';
@@ -2734,6 +2745,108 @@ class AppLocalizationsVi extends AppLocalizations {
   String get toolAccessedMcpResource => 'Đã truy cập tài nguyên MCP';
 
   @override
+  String get toolCheckingSwarmStatus => 'Đang kiểm tra trạng thái bầy';
+
+  @override
+  String get toolCheckedSwarmStatus => 'Đã kiểm tra trạng thái bầy';
+
+  @override
+  String get toolAddingSwarmWorker => 'Đang thêm thành viên bầy';
+
+  @override
+  String get toolAddedSwarmWorker => 'Đã thêm thành viên bầy';
+
+  @override
+  String get toolRemovingSwarmWorker => 'Đang gỡ thành viên bầy';
+
+  @override
+  String get toolRemovedSwarmWorker => 'Đã gỡ thành viên bầy';
+
+  @override
+  String get toolSwitchingWorkerModel => 'Đang đổi mô hình thành viên';
+
+  @override
+  String get toolSwitchedWorkerModel => 'Đã đổi mô hình thành viên';
+
+  @override
+  String get toolListingSwarmModels => 'Đang liệt kê mô hình bầy';
+
+  @override
+  String get toolListedSwarmModels => 'Đã liệt kê mô hình bầy';
+
+  @override
+  String get toolNamingSwarm => 'Đang đặt tên bầy';
+
+  @override
+  String get toolNamedSwarm => 'Đã đặt tên bầy';
+
+  @override
+  String get toolUpdatingSwarmChannel => 'Đang cập nhật kênh bầy';
+
+  @override
+  String get toolUpdatedSwarmChannel => 'Đã cập nhật kênh bầy';
+
+  @override
+  String get toolRunningSwarm => 'Đang chạy bầy';
+
+  @override
+  String get toolSwarm => 'Bầy';
+
+  @override
+  String get toolReadingSwarmBoard => 'Đang đọc bảng tin bầy';
+
+  @override
+  String get toolReadSwarmBoard => 'Đã đọc bảng tin bầy';
+
+  @override
+  String get toolWaitingSwarmBoard => 'Đang chờ bảng tin bầy';
+
+  @override
+  String get toolWaitedSwarmBoard => 'Đã chờ bảng tin bầy';
+
+  @override
+  String get toolReadingBoard => 'Đang đọc bảng tin';
+
+  @override
+  String get toolReadBoard => 'Đã đọc bảng tin';
+
+  @override
+  String get toolCheckingTeamStatus => 'Đang kiểm tra trạng thái nhóm';
+
+  @override
+  String get toolCheckedTeamStatus => 'Đã kiểm tra trạng thái nhóm';
+
+  @override
+  String get toolNamingBoard => 'Đang đặt tên bảng';
+
+  @override
+  String get toolNamedBoard => 'Đã đặt tên bảng';
+
+  @override
+  String get toolPausingMember => 'Đang tạm dừng';
+
+  @override
+  String get toolPausedMember => 'Đã tạm dừng';
+
+  @override
+  String get toolResumingMember => 'Đang tiếp tục';
+
+  @override
+  String get toolResumedMember => 'Đã tiếp tục';
+
+  @override
+  String get toolStoppingWorker => 'Đang dừng thành viên';
+
+  @override
+  String get toolStoppedWorker => 'Đã dừng thành viên';
+
+  @override
+  String get toolManagingTeam => 'Đang quản lý nhóm';
+
+  @override
+  String get toolManagedTeam => 'Đã quản lý nhóm';
+
+  @override
   String get goalAdopt => 'Đặt làm mục tiêu';
 
   @override
@@ -2907,6 +3020,17 @@ class AppLocalizationsVi extends AppLocalizations {
       locale: localeName,
       other: 'đã dùng $count công cụ',
       one: 'đã dùng 1 công cụ',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String stepsMessaged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'đã trao đổi $count tin nhắn',
+      one: 'đã trao đổi 1 tin nhắn',
     );
     return '$_temp0';
   }
@@ -3093,6 +3217,15 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get activityPlanning => 'Lên kế hoạch cho bước đi tiếp theo';
+
+  @override
+  String get activityRetrying => 'Đang thử lại yêu cầu';
+
+  @override
+  String get activityRunningTool => 'Đang chạy công cụ';
+
+  @override
+  String get activityWaitingSubagent => 'Đang chờ tác nhân phụ';
 
   @override
   String get activityMusings =>
@@ -3601,6 +3734,36 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get stopConfirmStop => 'Dừng lại';
+
+  @override
+  String get stopConfirmOrchestratorMessage =>
+      'Dừng tất cả thành viên điều phối đang chạy?';
+
+  @override
+  String stopConfirmOrchestratorDetail(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count thành viên điều phối vẫn đang chạy. Bạn có thể tiếp tục sau.',
+      one: '1 thành viên điều phối vẫn đang chạy. Bạn có thể tiếp tục sau.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String stopConfirmOrchestratorAndBackgroundDetail(
+    int orchestratorCount,
+    int backgroundCount,
+  ) {
+    return '$orchestratorCount thành viên điều phối và $backgroundCount tác vụ đang chạy nền cũng sẽ dừng.';
+  }
+
+  @override
+  String get stopConfirmOrchestratorStop => 'Dừng tất cả';
+
+  @override
+  String get composerStopOrchestrator => 'Dừng tất cả thành viên điều phối';
 
   @override
   String get tabClose => 'Đóng';
@@ -8568,7 +8731,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get appearanceSettingsWordWrapDescription =>
-      'Tự ngắt dòng dài theo độ rộng trình chỉnh sửa. Có thể thay đổi bằng menu ngữ cảnh hoặc Command Palette (Toggle Word Wrap). Không áp dụng cho tệp dài hơn 5.000 dòng.';
+      'Tự ngắt dòng dài theo độ rộng trình chỉnh sửa. Có thể thay đổi bằng menu ngữ cảnh hoặc Command Palette (Toggle Word Wrap).';
 
   @override
   String get appearanceSettingsCodeMinimap => 'Minimap mã nguồn';
@@ -14380,20 +14543,20 @@ class AppLocalizationsVi extends AppLocalizations {
       'Đếm các yêu cầu của Claude Code bên cạnh cuộc trò chuyện (gợi ý lời nhắc tiếp theo, đặt tên cho cuộc trò chuyện, tóm tắt một trang web) trong biểu đồ và tổng số. Chúng được giữ theo một trong hai cách.';
 
   @override
-  String get ustatTrace => 'Chụp gỡ lỗi';
+  String get ustatTrace => 'Nội dung gốc';
 
   @override
   String get ustatTraceDescription =>
-      'Ngoài ra, hãy giữ mọi yêu cầu đối với toàn bộ thượng nguồn tùy chỉnh: khi Claude Code gửi nó, khi nó đi lên thượng nguồn, câu trả lời thô của thượng nguồn và những gì quay lại; mô hình riêng của Claude Code, chỉ có câu trả lời của họ. Chìa khóa được che dấu. Tốn nhiều dung lượng: tắt nó khi hoàn tất.';
+      'Lưu nội dung gốc của mỗi yêu cầu: với nguồn tùy chỉnh gồm yêu cầu gốc, nội dung gửi đi, phản hồi thô từ nguồn và kết quả trả về; với mô hình sẵn có của Claude Code chỉ lưu phần trả lời. Khóa bảo mật được che. Tốn khá nhiều dung lượng, có thể dọn bên dưới hoặc tắt bất cứ lúc nào.';
 
   @override
-  String get ustatTraceTitle => 'Trao đổi thô';
+  String get ustatTraceTitle => 'Nội dung gốc';
 
   @override
   String get ustatTraceLoading => 'Đọc…';
 
   @override
-  String get ustatTraceGone => 'Việc trao đổi thô đã bị xóa.';
+  String get ustatTraceGone => 'Nội dung gốc đã bị xóa.';
 
   @override
   String get ustatTraceNone =>
@@ -14452,15 +14615,15 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String ustatSpaceTraces(String size, int count) {
-    return '; trao đổi thô $size ($count)';
+    return '; nội dung gốc $size ($count)';
   }
 
   @override
-  String get ustatClearTraces => 'Chỉ xóa các trao đổi thô';
+  String get ustatClearTraces => 'Chỉ xóa nội dung gốc';
 
   @override
   String get ustatClearTracesDetail =>
-      'Các cuộc gọi ở lại; các yêu cầu và câu trả lời thô của họ sẽ bị xóa khỏi máy tính này.';
+      'Các bản ghi gọi vẫn giữ lại; chỉ xóa nội dung gốc đã lưu trên máy này.';
 
   @override
   String get ustatColumnTotal => 'Tổng cộng';
@@ -16113,4 +16276,67 @@ class AppLocalizationsVi extends AppLocalizations {
   String stashListHint(String modifier) {
     return 'Nhấn $modifier để chọn nhiều · Nhấn trạng thái để hoàn thành · Kéo để tham chiếu';
   }
+
+  @override
+  String get orchestratorSavedModesHeading => 'Chế độ điều phối đã lưu';
+
+  @override
+  String orchestratorSavedModesCount(int count) {
+    return '$count';
+  }
+
+  @override
+  String get orchestratorEditModeAction => 'Sửa';
+
+  @override
+  String get orchestratorEditModeTooltip =>
+      'Chỉnh sửa chế độ điều phối này trong cuộc trò chuyện';
+
+  @override
+  String get orchestratorDeleteModeTooltip => 'Xóa chế độ điều phối này';
+
+  @override
+  String orchestratorDeleteModeConfirm(String name) {
+    return 'Xóa chế độ điều phối \"$name\"?';
+  }
+
+  @override
+  String get orchestratorDeleteModeDetail =>
+      'Không thể hoàn tác. Các cuộc trò chuyện hiện có sẽ không bị ảnh hưởng.';
+
+  @override
+  String get orchestratorCreateModeAction => 'Tạo chế độ điều phối…';
+
+  @override
+  String get orchestratorDesigningMode => 'Thiết kế chế độ';
+
+  @override
+  String get orchestratorDesignPlaceholderEmpty =>
+      'Mô tả cách chia nhóm bạn muốn hoặc nhờ AI đề xuất theo dự án này…';
+
+  @override
+  String get orchestratorDesignPlaceholderRefine =>
+      'Nhắn AI điều chỉnh vai trò, mô hình hoặc quy tắc…';
+
+  @override
+  String get orchestratorWarRoomPlaceholder =>
+      'Nhắn cho điều phối viên hoặc dùng @thành_viên để trao đổi trực tiếp…';
+
+  @override
+  String get orchestratorTeamMembersLabel => 'Nhóm:';
+
+  @override
+  String get orchestratorTeamBarHint => 'Nhấn thành viên để @nhắc';
+
+  @override
+  String get orchestratorChimeInLabel => 'Nhắn tới:';
+
+  @override
+  String get orchestratorCoordinatorName => 'Điều phối';
+
+  @override
+  String get orchestratorFallbackActive => 'dự phòng';
+
+  @override
+  String get orchestratorExitDesignAction => 'Thoát thiết kế';
 }

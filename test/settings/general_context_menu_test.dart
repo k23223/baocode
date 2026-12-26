@@ -1,7 +1,7 @@
 import 'package:baocode/platform/app_platform.dart';
 import 'package:baocode/platform/context_menu.dart';
 import 'package:baocode/settings/pages/general_page.dart';
-import 'package:baocode/settings/pages/settings_widgets.dart';
+import 'package:baocode/settings/pages/settings_widgets.dart' show SettingsRow;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -44,10 +44,11 @@ Finder _inMenu(String text) => find.descendant(
 );
 
 Future<_Menu> _pump(WidgetTester tester, _Menu menu) async {
-  tester.view.physicalSize = const Size(1000, 3200);
+  tester.view.physicalSize = const Size(1000, 1200);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   ContextMenu.debugInstaller = menu;
+  addTearDown(() => ContextMenu.debugInstaller = null);
   await tester.pumpWidget(
     const MaterialApp(home: Scaffold(body: GeneralSettingsPage())),
   );
@@ -66,6 +67,9 @@ Future<void> _tap(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
   await tester.tap(_inMenu(label));
 }
+
+Finder _row(String title) =>
+    find.ancestor(of: find.text(title), matching: find.byType(SettingsRow));
 
 void main() {
   final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
@@ -101,11 +105,15 @@ void main() {
     tester,
   ) async {
     await _pump(tester, _Menu(failure: 'Access is denied.'));
-    expect(find.text('File Explorer Context Menu'), findsOneWidget);
+    final row = _row('File Explorer Context Menu');
+    expect(row, findsOneWidget);
     await _tap(tester, 'Turn On');
     await tester.pumpAndSettle();
     expect(
-      find.text('Could not change the context menu: Access is denied.'),
+      find.descendant(
+        of: row,
+        matching: find.text('Could not change the context menu: Access is denied.'),
+      ),
       findsOneWidget,
     );
     expect(_inMenu('Off'), findsOneWidget);
@@ -114,8 +122,12 @@ void main() {
   testWidgets('a build without the Finder extension says so, its buttons '
       'off', (tester) async {
     await _pump(tester, _Menu(status_: ContextMenuStatus.unsupported));
+    final row = _row('Finder Context Menu');
     expect(
-      find.text('This build of the app has no Finder extension.'),
+      find.descendant(
+        of: row,
+        matching: find.text('This build of the app has no Finder extension.'),
+      ),
       findsOneWidget,
     );
     await _tap(tester, 'Turn On');

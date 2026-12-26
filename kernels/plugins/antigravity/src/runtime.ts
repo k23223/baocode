@@ -1245,12 +1245,11 @@ export class AgyRuntimeManager {
 
   private createRelease(probeTimeoutMs?: number): AgyRelease {
     if (this.options.release) return this.options.release;
-    const proxyUrl = resolveProxyUrl(this.ctx.proxyEnv);
     return new AgyRelease({
       feed: this.options.feed,
       downloadsPrefix: this.options.downloadsPrefix,
       probeTimeoutMs,
-      proxyUrl,
+      proxyEnv: this.ctx.proxyEnv,
     });
   }
 
@@ -1776,6 +1775,7 @@ export class AgyRuntimeManager {
           stdin: "pipe",
           stdout: "pipe",
           stderr: "pipe",
+          windowsHide: true,
         },
       );
     } catch (error) {
@@ -2597,10 +2597,11 @@ export class AgyRuntimeManager {
       if (baseUrl) {
         const gatewayFetcher =
           this.options.fetchGatewayModels ?? fetchGeminiGatewayModels;
+        const modelsEndpoint = `${baseUrl.trim().replace(/\/+$/, "")}/v1beta/models`;
         const gatewayIds = await gatewayFetcher({
           apiBaseUrl: baseUrl,
           apiKey: key,
-          proxyUrl: resolveProxyUrl(this.ctx.proxyEnv),
+          proxyUrl: resolveProxyUrl(this.ctx.proxyEnv, modelsEndpoint),
           timeoutMs: Math.min(this.waitMs, 20_000),
         });
         if (gatewayIds.length > 0) {

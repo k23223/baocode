@@ -17,6 +17,7 @@ import 'browser/browser_tools.dart';
 import 'browser/browser_welcome.dart';
 import 'images/image_tools.dart';
 import 'kernel/plugins/plugin_tools.dart';
+import 'orchestrator/orchestrator_tools.dart';
 import 'usage/usage_tools.dart';
 import 'channel/channel_setup.dart';
 import 'channel/channel_gate.dart';
@@ -162,6 +163,7 @@ import 'stash/stash_welcome.dart' show showStashWelcome;
 import 'workspace/agent_work_path.dart';
 import 'workspace/aside_card.dart';
 import 'workspace/chat_branch_bar.dart';
+import 'workspace/session_tools.dart';
 import 'workspace/chat_quota_bar.dart';
 import 'workspace/chat_drag.dart';
 import 'workspace/chat_grid.dart' show PaneSide;
@@ -744,6 +746,11 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
       UsageTools.start();
       // Agent plugins: skill and management tools, for agents.
       PluginTools.start();
+      // Session coordination tools: registered synchronously before bots
+      // start so orchestrator sessions never race Bots.start().
+      SessionTools.register(_workspace);
+      // Cross-agent orchestrator: skill, session bridge, and board MCP tools.
+      OrchestratorTools.start(workspace: _workspace);
       // Agents on SSH hosts acting on this machine, and the ports
       // forwarded for them.
       LocalTools.start(l10n: () => context.l10n);
@@ -901,19 +908,88 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
   }
 
   /// A conversation read anew elsewhere in the workspace (its session
-  /// swapped under a thread that stays): its chat and side panel as they
-  /// were (see [_reload]).
+  /// swapped under a thread that stays), or closed/deleted while an offstage
+  /// IDE still holds a cached widget tree for it: carry over reloads and drop
+  /// stale IDE caches so no offstage tree keeps referencing a disposed session.
   void _reloadedElsewhere() {
+    var dirty = false;
+    final liveThreads = _workspace.threads.toSet();
+    final invalidatedIdeFolders = <String>{};
+
     for (final thread in _workspace.threads) {
       final was = _chatSessions[thread];
-      if (was == null || identical(was, thread.session)) continue;
+      if (was == null) continue;
+      if (!thread.isOpen) {
+        _chatSessions[thread] = null;
+        _chatKeys[thread] = GlobalKey();
+        _ideChatKeys[thread] = GlobalKey();
+        if (_ideChatWidgets.remove(thread) != null) {
+          invalidatedIdeFolders.add(thread.project.path);
+        }
+        dirty = true;
+        continue;
+      }
+      if (identical(was, thread.session)) continue;
       _chatSessions[thread] = thread.session;
       _sidePanel.carryOver(was, thread.session);
       // A chat of the conversation before is not shown again: built anew.
       _chatKeys[thread] = GlobalKey();
+      _ideChatKeys[thread] = GlobalKey();
       _ideChatWidgets.remove(thread);
-      if (mounted) setState(() {});
+      invalidatedIdeFolders.add(thread.project.path);
+      dirty = true;
     }
+
+    for (final entry in _ideChatsKept.entries.toList()) {
+      final folder = entry.key;
+      final open = _workspace.ideChats(folder).toSet();
+      final next = <AgentThread>[];
+      var changed = false;
+      for (final thread in entry.value) {
+        final alive =
+            liveThreads.contains(thread) &&
+            open.contains(thread) &&
+            !(thread.isOpen && thread.session.isDisposed);
+        if (alive) {
+          next.add(thread);
+        } else {
+          _ideChatWidgets.remove(thread);
+          _ideChatKeys[thread] = GlobalKey();
+          changed = true;
+        }
+      }
+      if (changed) {
+        if (next.isEmpty) {
+          _ideChatsKept.remove(folder);
+        } else {
+          _ideChatsKept[folder] = next;
+        }
+        invalidatedIdeFolders.add(folder);
+        dirty = true;
+      }
+    }
+
+    for (final thread in _ideChatWidgets.keys.toList()) {
+      final alive =
+          liveThreads.contains(thread) &&
+          !(thread.isOpen && thread.session.isDisposed);
+      if (!alive) {
+        _ideChatWidgets.remove(thread);
+        _ideChatKeys[thread] = GlobalKey();
+        invalidatedIdeFolders.add(thread.project.path);
+        dirty = true;
+      }
+    }
+
+    if (invalidatedIdeFolders.isNotEmpty) {
+      for (final folder in invalidatedIdeFolders) {
+        _hiddenIdes.remove(folder);
+      }
+      // Also drop any multi-root/no-folder hidden IDE caches that may host one
+      // of the affected threads.
+      _hiddenIdes.remove(_noFolder);
+    }
+    if (dirty && mounted) setState(() {});
   }
 
   /// The IDE and side panel of a multi-folder workspace, or of a project
@@ -1927,7 +2003,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
   void _findInChat(AgentThread thread, String query, [int frames = 30]) {
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
-        if (!mounted || ChatScreen.find(_chatKey(thread), query)) return;
+        if (!mounted || ChatScreen.find(_activeChatKey(thread), query)) return;
         if (frames > 1) _findInChat(thread, query, frames - 1);
       })
       ..ensureVisualUpdate();
@@ -1936,7 +2012,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
   /// Focuses [thread]'s input once its chat is built.
   void _focusChat(AgentThread thread) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ChatScreen.focusInput(_chatKey(thread));
+      if (mounted) ChatScreen.focusInput(_activeChatKey(thread));
     });
   }
 
@@ -2302,7 +2378,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
         ? focused
         : switch (_agentThread ?? _workspace.current) {
             final thread? => ChatKeys.targetsOf(
-              _chatKey(thread).currentContext,
+              _activeChatKey(thread).currentContext,
             ),
             null => const <ChatKeyTarget>[],
           };
@@ -3095,10 +3171,16 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
   /// [folder]'s kept chats, [current] first, those whose tabs are open.
   List<AgentThread> _keepIdeChats(String folder, AgentThread current) {
     final open = _workspace.ideChats(folder);
+    bool keepable(AgentThread thread) =>
+        _workspace.threads.contains(thread) &&
+        !(thread.isOpen && thread.session.isDisposed);
     final kept = _ideChatsKept[folder] = [
-      current,
+      if (keepable(current)) current,
       for (final thread in _ideChatsKept[folder] ?? const <AgentThread>[])
-        if (!identical(thread, current) && open.contains(thread)) thread,
+        if (!identical(thread, current) &&
+            open.contains(thread) &&
+            keepable(thread))
+          thread,
     ].take(_ideChatsKeptCount).toList();
     final all = {for (final chats in _ideChatsKept.values) ...chats};
     _ideChatWidgets.removeWhere((thread, _) => !all.contains(thread));
@@ -3112,13 +3194,21 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     required bool shown,
     required OpenEditor? Function() openEditor,
   }) {
+    if (!_workspace.threads.contains(thread) ||
+        (thread.isOpen && thread.session.isDisposed)) {
+      _ideChatWidgets.remove(thread);
+      return const SizedBox.shrink();
+    }
     Widget build() => _buildChat(
       showToggle: false,
       embedded: true,
       pane: thread,
       openEditor: openEditor,
     );
-    final chat = shown
+    final stale =
+        _chatSessions[thread] != null &&
+        (!thread.isOpen || !identical(_chatSessions[thread], thread.session));
+    final chat = (shown || stale)
         ? _ideChatWidgets[thread] = build()
         : _ideChatWidgets[thread] ??= build();
     return Offstage(
@@ -3976,7 +4066,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
       onOpenSettings: () => unawaited(openSettings()),
       onToggleContextPanel: () {
         if (agent ?? _workspace.current case final thread?) {
-          ChatScreen.toggleContextPanel(_chatKey(thread));
+          ChatScreen.toggleContextPanel(_activeChatKey(thread));
         }
       },
       onCommand: agent == null
@@ -4018,6 +4108,18 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
   /// Each window's own: the same agent may show in two.
   GlobalKey _chatKey(AgentThread thread) => _chatKeys[thread] ??= GlobalKey();
   final Expando<GlobalKey> _chatKeys = Expando();
+
+  /// Separate [GlobalKey] space for IDE-embedded chats so an offstage hidden
+  /// IDE never collides with the main chat view for the same thread.
+  GlobalKey _ideChatKey(AgentThread thread) =>
+      _ideChatKeys[thread] ??= GlobalKey();
+  final Expando<GlobalKey> _ideChatKeys = Expando();
+
+  bool get _showingIdeChats =>
+      _ideWindow || _agentInIde || (!_agentWindow && _showsIde);
+
+  GlobalKey _activeChatKey(AgentThread thread) =>
+      _showingIdeChats ? _ideChatKey(thread) : _chatKey(thread);
 
   /// Each thread's session as last carried over into its chat (see
   /// [_reloadedElsewhere]).
@@ -5548,7 +5650,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     final chat = ChatKeyScope(
       lookup: embedded ? _ideChatKeyContext : _chatKeyContext,
       child: ChatScreen(
-        key: _chatKey(thread),
+        key: embedded ? _ideChatKey(thread) : _chatKey(thread),
         embedded: embedded,
         session: thread.session,
         title: thread.localizedTitle(context.l10n),
@@ -5671,7 +5773,15 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
             label: parent.localizedTitle(context.l10n),
             onBack: () => _showAside(parent, embedded: embedded),
           ),
-          null => null,
+          null => switch (resolveOrchestratorParentThread(_workspace, thread)) {
+            final coordinator? => (
+              label: coordinator.localizedTitle(context.l10n),
+              onBack: () => embedded
+                  ? _showAside(coordinator, embedded: true)
+                  : _openAgent(coordinator),
+            ),
+            null => null,
+          },
         },
       ),
     );
@@ -6585,4 +6695,32 @@ class _CenteredTitleBarDelegate extends MultiChildLayoutDelegate {
   bool shouldRelayout(_CenteredTitleBarDelegate oldDelegate) =>
       oldDelegate.leftInset != leftInset ||
       oldDelegate.rightInset != rightInset;
+}
+
+/// Resolves the coordinator [AgentThread] owning a sidebar-hidden orchestrator
+/// worker [thread] via [SessionTools.orchestratorBridge] or [Workspace]'s
+/// persisted parent-session mapping (used for `ChatScreen.back` so worker
+/// 1-on-1 conversations show the native `SubagentHeader` back button,
+/// mouse-back, and Esc without eagerly opening closed sidebar threads).
+AgentThread? resolveOrchestratorParentThread(
+  Workspace workspace,
+  AgentThread thread,
+) {
+  final bridge = SessionTools.orchestratorBridge;
+  final sid = SessionTools.idOf(thread);
+  final parentId =
+      bridge?.parentSessionIdOf(sid) ??
+      bridge?.parentSessionIdOf(thread.id) ??
+      workspace.orchestratorParentSessionIdOfThread(thread);
+  if (parentId == null || parentId.trim().isEmpty) return null;
+  final trimmed = parentId.trim();
+  for (final candidate in workspace.threads) {
+    if (identical(candidate, thread)) continue;
+    if (candidate.id == trimmed ||
+        SessionTools.idOf(candidate) == trimmed ||
+        (candidate.isOpen && candidate.session.sessionId == trimmed)) {
+      return candidate;
+    }
+  }
+  return null;
 }
